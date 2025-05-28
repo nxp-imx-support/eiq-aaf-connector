@@ -4,18 +4,14 @@
 #
 
 import kinara_llm_wrapper as kinara_llm
+from llm_engines.Llm import Llm
+from config.model_config import *
+from typing import override
 
-LLM_CONFIG_PATH = "/usr/share/llm/llama2-7b-specd/config/kinara_llm_config.json"
-TOKENIZER_PATH  = "/usr/share/llm/llama2-7b-specd/tokenizer"
-
-class Llama2Interface:
-    def __init__(self):
-        self.llm = kinara_llm.ApiInterface(LLM_CONFIG_PATH)
-        self.ready = False
-
+class TextLlm(Llm):
     
-    def load_model(self):
-        self.tokenizer = kinara_llm.TokenizerPy(TOKENIZER_PATH)
+    @override
+    def load_model(self) -> None:
         self.llm.api_set_tokenizer(self.tokenizer)
 
         self.llm.api_loadmodel()
@@ -24,7 +20,8 @@ class Llama2Interface:
         self.llm.set_params(llmParams)
         self.ready = True
     
-    def get_full_response(self, prompt: str):
+    @override
+    def get_full_response(self, prompt: str) -> str:
         print(prompt)
         self.llm.api_generate_stream(prompt)
         
@@ -54,6 +51,3 @@ class Llama2Interface:
                 break
         
         return response
-        
-    def is_ready(self):
-        return self.ready
