@@ -38,4 +38,4 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-python-tokenizer = { path = "../../usr/share/llm/python-modules" }
+python-tokenizer = { path = "/usr/share/llm/python-modules" }

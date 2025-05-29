@@ -2,7 +2,10 @@
 
 ## Prerequisites
 Tested on imx-image-full lf-6.6.36 on i.MX 8MP.
+
 The Kinara Runtime SDK and the Kinara LLM Edge Studio must be installed on the board.
+
+*Note:* It is highly recommended to use ssh instead of the serial port when running the uv commands.
 
 ## Instructions
 1. Clone the repo on the board

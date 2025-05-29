@@ -223,7 +223,7 @@ requires-dist = [
     { name = "numpy", specifier = "==2.2.4" },
     { name = "packaging", specifier = "==25.0" },
     { name = "pillow", specifier = "==11.2.1" },
-    { name = "python-tokenizer", directory = "../../usr/share/llm/python-modules" },
+    { name = "python-tokenizer", directory = "/usr/share/llm/python-modules" },
     { name = "pyyaml", specifier = "==6.0.2" },
     { name = "regex", specifier = "==2024.11.6" },
     { name = "requests", specifier = "==2.32.3" },
@@ -563,7 +563,7 @@ wheels = [
 [[package]]
 name = "python-tokenizer"
 version = "1.0"
-source = { directory = "../../usr/share/llm/python-modules" }
+source = { directory = "/usr/share/llm/python-modules" }
 dependencies = [
     { name = "huggingface-hub" },
     { name = "numpy" },
