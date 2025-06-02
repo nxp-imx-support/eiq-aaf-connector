@@ -4,7 +4,7 @@
 #
 
 import kinara_llm_wrapper as kinara_llm
-from llm_engines.Llm import Llm
+from .Llm import Llm
 from config.model_config import *
 from typing import override
 
