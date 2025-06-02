@@ -25,3 +25,7 @@ uv run uvicorn main:app --host 0.0.0.0 --port 8000
 ```bash
 curl -H 'Content-Type: application/json' -d '{ "model":"llama2-7b-specd","messages":[{"role":"user", "content":"Who are you?"}]}' -X POST 0.0.0.0:8000/v1/chat/completions
 ```
+Or, alternatively, by using pytest:
+```bash
+pytest [-s]
+```
