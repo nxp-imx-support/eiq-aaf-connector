@@ -27,5 +27,5 @@ curl -H 'Content-Type: application/json' -d '{ "model":"llama2-7b-specd","messag
 ```
 Or, alternatively, by using pytest:
 ```bash
-pytest [-s]
+uv run pytest [-s]
 ```

@@ -7,6 +7,7 @@ import kinara_llm_wrapper as kinara_llm
 from .Llm import Llm
 from config.model_config import *
 from typing import override
+from models.models import *
 
 class TextLlm(Llm):
     
@@ -21,8 +22,16 @@ class TextLlm(Llm):
         self.ready = True
     
     @override
-    def get_full_response(self, prompt: str) -> str:
+    def get_full_response(self,  request: ChatRequest) -> ChatMessage:
+        if self.tool_parser:
+            request = self.tool_parser.parse_request(request)
+        
+        prompt = "\n".join(f"{m.role}: {m.content}" for m in request.messages if m.content)
+
+        print("========================================================")
         print(prompt)
+        print("========================================================")
+        
         self.llm.api_generate_stream(prompt)
         
         response = ""
@@ -50,4 +59,9 @@ class TextLlm(Llm):
                 print()
                 break
         
+        if self.tool_parser:
+            response = self.tool_parser.parse_response(response)
+        else:
+            response = ChatMessage(role = "assistant", content = response)
+
         return response

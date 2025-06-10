@@ -1,7 +1,5 @@
-import llm_engines.TextLlm
 from pydantic import BaseModel, ConfigDict
 from typing import Optional, Any
-import llm_engines
 
 
 class ModelInfo(BaseModel):
@@ -10,7 +8,10 @@ class ModelInfo(BaseModel):
 
 class ChatMessage(BaseModel):
     role: str
-    content: str
+    #FIXME: message should contain at least one of the following, but no easy
+    # way to show this in pydantic found for now. JSON Schema has this via "anyOf"
+    content: Optional[str] = None
+    tool_calls: Optional[list[dict]] = None
 
 class Function(BaseModel):
     name: str
@@ -39,6 +40,7 @@ class LlmConfig(BaseModel):
     name: str
     description: str
     type: str
+    tool_calling: str = "no"
     enabled: bool
 
     llm_path: str = ""

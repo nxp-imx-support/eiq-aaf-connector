@@ -1,5 +1,7 @@
 from abc import ABC, abstractmethod
 from config.model_config import *
+from models.models import *
+from .ToolParsers import ToolParserFactory, ToolParser
 
 import kinara_llm_wrapper as kinara_llm
 
@@ -8,6 +10,7 @@ class Llm(ABC):
     def __init__(self,
                  model_name: str,
                  model_description: str,
+                 tool_calling: str = "no",
                  llm_path: str = "",
                  tokenizer_path: str = ""):
 
@@ -20,6 +23,9 @@ class Llm(ABC):
         self.tokenizer = kinara_llm.TokenizerPy(tokenizer_path)
         self.name = model_name
         self.description = model_description
+
+        tool_parser_factory = ToolParserFactory()
+        self.tool_parser = tool_parser_factory.create(tool_calling)
         self.ready = False
 
     @abstractmethod
@@ -27,7 +33,7 @@ class Llm(ABC):
         pass
     
     @abstractmethod
-    def get_full_response(self, prompt: str) -> str:
+    def get_full_response(self, request: ChatRequest) -> ChatMessage:
         pass
 
     def is_ready(self):
