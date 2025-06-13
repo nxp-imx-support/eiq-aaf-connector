@@ -26,7 +26,9 @@ class TextLlm(Llm):
         if self.tool_parser:
             request = self.tool_parser.parse_request(request)
         
-        prompt = "\n".join(f"{m.role}: {m.content}" for m in request.messages if m.content)
+        if request.messages[0].content:
+            self.llm.api_set_system_prompt(request.messages[0].content)
+        prompt = "\n".join(f"{m.role}: {m.content}" for m in request.messages[1:] if m.content)
 
         print("========================================================")
         print(prompt)

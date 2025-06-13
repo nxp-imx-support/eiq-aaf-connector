@@ -2,13 +2,14 @@ from .TextLlm import TextLlm
 from .Llm import Llm
 
 class LlmFactory:
-    typesMapping: dict[str, type[Llm]] = {
+    __typesMapping: dict[str, type[Llm]] = {
         # Currently only supports text model
         "text": TextLlm
     }
 
-    def create(self, type: str, params : dict) -> Llm | None:
-        creator = self.typesMapping.get(type)
+    @staticmethod
+    def create(type: str, params : dict) -> Llm | None:
+        creator = LlmFactory.__typesMapping[type]
         if creator:
             try:
                 return creator(**params)

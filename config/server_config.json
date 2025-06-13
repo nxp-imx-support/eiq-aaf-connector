@@ -18,6 +18,7 @@
             "name": "qwen2.5-coder-1.5b",
             "description": "Qwen2.5-coder 1.5B instance with code generation support.",
             "type": "text",
+            "tool_calling": "non-native",
             "enabled": true
         }
     ]
