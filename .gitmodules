@@ -1,0 +1,3 @@
+[submodule "rt-sdk-ara2"]
+	path = rt-sdk-ara2
+	url = ssh://git@bitbucket.sw.nxp.com/agentic/rt-sdk-ara2.git

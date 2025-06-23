@@ -44,14 +44,6 @@ Here is a list of functions in JSON format that you can invoke.
             if not request.messages[0].content:
                 request.messages[0].content = ""
 
-            # request.messages[0].content += f'''
-            #     You can call the following tools: {request.model_dump(include={'tools'})}
-            #     If you decide a tool call is needed, respond only with a JSON in the following format and nothing else:
-            #     ''' + '{"name": "<function_name>", "arguments": {"<argument1_name>": "<argument1_value>", "<argument2_name>":"<argument2_value>"}}' + '''
-            #     Replacing the values within <> with the name of the parameters of the function you want to call.
-            #     If you decide a tool call is not needed, use the information from the "tool: <content>" messages to provide an user-friendly response to the user.
-            #     Limit yourself to three tool calls maximum.          
-            #     '''
             request.messages[0].content += self.SYS_PROMPT_ADDON + f'\n{request.model_dump(include={'tools'})}\n'
 
         return request
@@ -60,13 +52,13 @@ Here is a list of functions in JSON format that you can invoke.
     def parse_response(self, response: str) -> ChatMessage:
         try:
             tool_call = json.loads(response.replace("\\", ""))
-            # tool_call['arguments'] = str(tool_call['arguments'])
             response = ChatMessage(role="assistant", content="", tool_calls = [{"function" : tool_call}])
         except ValueError as e:
             print("Didn't find tool call. Falling back to response")
             print(e)
             response = ChatMessage(role = "assistant", content = response)
 
+        #TODO: This is currently here for debugging, convert to logging before release
         print('--------------------------------------------')
         print(response)
         print('--------------------------------------------')

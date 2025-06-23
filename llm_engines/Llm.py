@@ -35,7 +35,8 @@ class Llm(ABC):
     @abstractmethod
     def get_full_response(self, request: ChatRequest) -> ChatMessage:
         pass
-
+    
+    #FIXME: Change to pythonic getter/setter @property
     def is_ready(self):
         return self.ready
     
