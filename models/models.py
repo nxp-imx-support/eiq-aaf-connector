@@ -38,8 +38,8 @@ class LlmConfig(BaseModel):
     model_config = ConfigDict(strict=True)
 
     name: str
-    description: str
-    type: str
+    description: str = ""
+    type: str = "text"
     tool_calling: str = "no"
     enabled: bool
 

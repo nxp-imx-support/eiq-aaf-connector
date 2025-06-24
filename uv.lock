@@ -269,7 +269,7 @@ requires-dist = [
     { name = "regex", specifier = "==2024.11.6" },
     { name = "requests", specifier = "==2.32.3" },
     { name = "safetensors", specifier = "==0.5.3" },
-    { name = "setuptools", specifier = "==80.8.0" },
+    { name = "setuptools", specifier = "==70.1.0" },
     { name = "sympy", specifier = "==1.13.1" },
     { name = "tokenizers", specifier = "==0.21.1" },
     { name = "torch", specifier = "==2.6.0" },
