@@ -17,10 +17,15 @@ class TextLlm(Llm):
 
         self.llm.api_loadmodel()
         
+        #FIXME: We need to move this function from C++ into the python code.
         llmParams = kinara_llm.getParams()
         self.llm.set_params(llmParams)
-        self.ready = True
-    
+        self._ready = True
+
+    @override
+    def unload_model(self) -> bool:
+        return self.llm.api_unloadmodel()
+
     @override
     def get_full_response(self,  request: ChatRequest) -> ChatMessage:
         if self.tool_parser:

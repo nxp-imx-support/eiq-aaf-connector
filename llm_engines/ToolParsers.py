@@ -52,18 +52,18 @@ Here is a list of functions in JSON format that you can invoke.
     def parse_response(self, response: str) -> ChatMessage:
         try:
             tool_call = json.loads(response.replace("\\", ""))
-            response = ChatMessage(role="assistant", content="", tool_calls = [{"function" : tool_call}])
+            parsed_response = ChatMessage(role="assistant", content="", tool_calls = [{"function" : tool_call}])
         except ValueError as e:
-            print("Didn't find tool call. Falling back to response")
+            print("Didn't find tool call. Falling back to chat response")
             print(e)
-            response = ChatMessage(role = "assistant", content = response)
+            parsed_response = ChatMessage(role = "assistant", content = response)
 
         #TODO: This is currently here for debugging, convert to logging before release
         print('--------------------------------------------')
         print(response)
         print('--------------------------------------------')
         
-        return response
+        return parsed_response
 
 class ToolParserFactory:
     __typesMapping: dict[str, type[ToolParser]] = {
@@ -71,13 +71,11 @@ class ToolParserFactory:
     }
 
     def create(self, type: str) -> ToolParser | None:
-        creator = self.__typesMapping[type]
-        if creator:
-            try:
-                return creator()
-            except Exception as e:
-                print(f'''Error instantiating object for model
-                          with error {e}.
-                       ''')
-                return None
-        return None
+        try:
+            creator = self.__typesMapping[type]
+            return creator()
+        except KeyError:
+            return None
+        except Exception as e:
+            print(f"Error instantiating ToolParser for model with error {e}.")
+            return None

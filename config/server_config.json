@@ -19,7 +19,14 @@
             "description": "Qwen2.5-coder 1.5B instance with code generation support.",
             "type": "text",
             "tool_calling": "non-native",
-            "enabled": true
+            "enabled": false
+        },
+        {
+            "name": "qwen2_5-7b-float-int4",
+            "description": "Qwen2.5 7B instance",
+            "type": "text",
+            "tool_calling": "non-native",
+            "enabled": false
         }
     ]
 }

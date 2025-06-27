@@ -21,27 +21,35 @@ class Llm(ABC):
 
         self.llm = kinara_llm.ApiInterface(llm_path)
         self.tokenizer = kinara_llm.TokenizerPy(tokenizer_path)
-        self.name = model_name
-        self.description = model_description
+        self._name = model_name
+        self._description = model_description
+        self.set_tool_parser(tool_calling)
+        self._ready = False
 
+    def set_tool_parser(self, tool_calling:str):
         tool_parser_factory = ToolParserFactory()
         self.tool_parser = tool_parser_factory.create(tool_calling)
-        self.ready = False
 
     @abstractmethod
-    def load_model(self,):
+    def load_model(self):
         pass
-    
+
+    @abstractmethod
+    def unload_model(self) -> bool:
+        pass
+
     @abstractmethod
     def get_full_response(self, request: ChatRequest) -> ChatMessage:
         pass
-    
-    #FIXME: Change to pythonic getter/setter @property
-    def is_ready(self):
-        return self.ready
-    
-    def get_name(self) -> str:
-        return self.name
 
-    def get_description(self) -> str:
-        return self.description
+    @property
+    def ready(self) -> bool:
+        return self._ready
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def description(self) -> str:
+        return self._description

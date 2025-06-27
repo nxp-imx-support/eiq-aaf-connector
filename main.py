@@ -3,72 +3,77 @@
 # OpenAI-compatible server for LLMs running on Kinara NPU
 #
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, BackgroundTasks, status, Response
 from llm_engines import *
 import uuid
 
 from config.model_config import *
 from models.models import *
 from pydantic import ValidationError
+from model_manager.ModelManager import *
 
 # TODO (MAYBE): Make it a command line parameter.
 SERVER_CONFIG_PATH = "config/server_config.json"
 
-def load_server_config(path: str) -> Optional[ServerConfig]:
-    try:
-        with open(path, 'r') as config_file:
-            json_data = config_file.read()
-            server_config = ServerConfig.model_validate_json(json_data)
-            return server_config
-    except FileNotFoundError:
-        print(f"ERROR: File not found at {path}")
-    except ValidationError as e:
-        print(e)
-
-def initialize_models(available_models: list[LlmConfig]) -> list[Llm]:
-    model_list:list = []
-    llmFactory = LlmFactory()
-    for model_config in available_models:
-        if model_config.enabled:
-            params = {"model_name": model_config.name,
-                      "model_description": model_config.description,
-                      "tool_calling": model_config.tool_calling,
-                      "llm_path": model_config.llm_path,
-                      "tokenizer_path": model_config.tokenizer_path}
-            llm = llmFactory.create(model_config.type, params)
-            if llm:
-                model_list.append(llm)
-    
-    return model_list
-
-def load_models(model_list: list[Llm]) -> None:
-    for model in model_list:
-        model.load_model()
-
-server_config = load_server_config(SERVER_CONFIG_PATH)
-if server_config:
-    model_list = initialize_models(server_config.available_models)
-    load_models(model_list)
-else:
-    print("Error initializing server. Stopping.")
-    exit()
+model_manager = ModelManager(SERVER_CONFIG_PATH)
 
 app = FastAPI(title="OpenAI-compatible Server for LLMs running on Kinara")
 
 @app.get("/v1/models")
 async def list_models():
-    return { "data": [ModelInfo(id=llm.get_name(), description=llm.get_description()) for llm in model_list] }
+    return { "data": [ModelInfo(id=llm.name, description=llm.description, ready=llm.ready)
+                      for llm in model_manager.models.values()] }
+
+@app.get("/v1/models/{model_name}")
+async def list_model(model_name: str):
+    try:
+        llm = model_manager.models[model_name]
+    except KeyError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail="Model not found.")
+
+    return { "data": ModelInfo(id=llm.name, description=llm.description, ready=llm.ready) }
+
+@app.post("/v1/models", status_code=status.HTTP_202_ACCEPTED)
+async def add_model(req: LlmConfig, background_tasks: BackgroundTasks, response: Response):
+    ret = model_manager.update_model(req, background_tasks)
+
+    match ret:
+        case MMOpStatus.IN_PROGRESS:
+            return {"detail": "Loading in progress."}
+        case MMOpStatus.INVALID_REQUEST:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                detail = "Invalid Request")
+        case MMOpStatus.MODEL_ALREADY_LOADED:
+            response.status_code = status.HTTP_201_CREATED
+            return {"detail": "Already loaded."}
+
+@app.delete("/v1/models/{model_name}")
+async def remove_model(model_name: str):
+    ret = model_manager.remove_model(model_name)
+
+    match ret:
+        case MMOpStatus.SUCCESS:
+            return
+        case MMOpStatus.FAILED:
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                                detail="Could not delete model.")
+        case MMOpStatus.MODEL_NOT_FOUND:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                                detail="Model not found.")
 
 @app.post("/v1/chat/completions", response_model=ChatResponse)
 async def chat_completions(req: ChatRequest):
-    if req.model not in [llm.get_name() for llm in model_list]:
-        raise HTTPException(status_code=404, detail="Model not found")
+    try:
+        model = model_manager.models[req.model]
+    except KeyError:
+        raise HTTPException(status_code=404,
+                            detail="Model not found.")
+    if not model.ready:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Model is loading. Try again later.")
 
-    matching_models = [model for model in model_list if model.get_name() == req.model]
-    if len(matching_models) != 1:
-        raise HTTPException(status_code=500, detail="Internal error")
-
-    result = matching_models[0].get_full_response(req)
+    result = model.get_full_response(req)
 
     return ChatResponse(
         id=f"chatcmpl-{uuid.uuid4()}",

@@ -5,6 +5,7 @@ from typing import Optional, Any
 class ModelInfo(BaseModel):
     id: str
     description: str
+    ready: bool
 
 class ChatMessage(BaseModel):
     role: str
@@ -40,8 +41,8 @@ class LlmConfig(BaseModel):
     name: str
     description: str = ""
     type: str = "text"
-    tool_calling: str = "no"
-    enabled: bool
+    tool_calling: str = "none"
+    enabled: bool = False
 
     llm_path: str = ""
     tokenizer_path: str = ""

@@ -19,4 +19,3 @@ class LlmFactory:
                        ''')
                 return None
         return None
-
