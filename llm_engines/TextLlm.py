@@ -26,10 +26,11 @@ class TextLlm(Llm):
         if self.tool_parser:
             request = self.tool_parser.parse_request(request)
         
-        if request.messages[0].content:
+        if request.messages[0].content and request.messages[0].role == "system":
             self.tokenizer.set_system_prompt(request.messages[0].content)
+            request.messages.pop(0)
 
-        prompt = "\n".join(f"{m.role}: {m.content}" for m in request.messages[1:] if m.content)
+        prompt = "\n".join(f"{m.role}: {m.content}" for m in request.messages if m.content)
 
         #TODO: This is currently here for debugging, replace with logging before release 
         print("========================================================")
