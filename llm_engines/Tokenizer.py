@@ -1,0 +1,116 @@
+# This file is based on the code coming from Kinara.
+
+from transformers import AutoTokenizer
+import os
+
+from models.models import ChatMessage, Tool
+
+class Tokenizer():
+    def __init__(self, tokenizer_path, use_chat_template) -> None:
+        print("\n[Tokenizer] __init__ called!")
+
+        if (os.path.exists(tokenizer_path)):
+            print("[Tokenizer] using tokenizer assets from", tokenizer_path)
+            self.tokenizer = AutoTokenizer.from_pretrained(tokenizer_path, trust_remote_code=True, add_prefix_space=True)
+        else:
+            print("[Tokenizer] Error: Failed to access tokenizer path")
+            raise ValueError("[Tokenizer] Invalid Tokenizer Path : ", tokenizer_path)
+        
+        self.use_chat_template = use_chat_template
+        self.token_cache = []
+        self.print_len = 0
+        self.processor = None
+        self.skip_token_ids = [0, 1, 2]
+        self.messages = []
+
+    def set_system_prompt(self, sys_prompt: str): 
+        self.messages[0] = {"role": "system", "content": sys_prompt}
+
+    def encode_chat(self, messages: list[ChatMessage], tools: list[Tool] = []) -> list[int]:
+
+        text = self.tokenizer.apply_chat_template(
+            [message.model_dump() for message in messages],
+            tokenize=False,
+            add_generation_prompt=True,
+            tools=[tool.model_dump() for tool in tools]
+            )
+        
+        print("[Tokenizer] Request with chat template: \n" + text)
+
+        ip_tokens = self.tokenizer([text], return_tensors="pt")
+        
+        # convert torch tensor to a list
+        ip_ids = ip_tokens['input_ids'].squeeze().tolist()
+
+        # hack, encode called for new prompt only, flush cached tokens
+        self.token_cache = []
+        self.print_len = 0
+        return ip_ids
+
+    def encode(self, ip_str):
+        # add chat template
+
+        messages = [
+            self.messages[0],
+            {"role": "user", "content": ip_str}
+        ]
+        text = self.tokenizer.apply_chat_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=True
+            )
+        
+        if not self.use_chat_template:
+            text = ip_str
+
+        # tokenize
+        ip_tokens = self.tokenizer([text], return_tensors="pt")
+
+        # convert torch tensor to a list
+        ip_ids = ip_tokens['input_ids'].squeeze().tolist()
+
+        # hack, encode called for new prompt only, flush cached tokens
+        self.token_cache = []
+        self.print_len = 0
+        return ip_ids
+    
+    def skip_token_id(self, token_id):
+        if token_id in self.skip_token_ids:
+            return True
+        return False
+    
+    def apply_chat_template(self, messages, add_generation_prompt):
+        # Simple concatenation of messages
+        text = ""
+        for msg in messages:
+            text += f"{msg.role}: {msg.content}\n"
+        return self.encode(text)
+    
+    def batch_decode(self, token_ids):
+        # Simple decoding - in a real implementation, you would use a proper tokenizer
+        return self.decode(token_ids)
+    
+    def decode(self, token_id) -> str:
+        ''' Returns output string form tokens array
+        '''
+
+        if (isinstance(token_id, int)):
+            self.token_cache.append(token_id)
+        elif (isinstance(token_id, list)):
+            self.token_cache.extend(token_id)
+        detokenized_out = self.tokenizer.decode(self.token_cache)
+        printable_text = "overwrite"
+
+        # following logic is required for llama2, without it there is no space between words.
+        if detokenized_out.endswith("\n"):
+            printable_text = detokenized_out[self.print_len :]
+            self.token_cache = []
+            self.print_len = 0
+        else:
+            printable_text = detokenized_out[self.print_len :]
+            self.print_len += len(printable_text)
+        return printable_text
+    
+    def get_pixels(self, image_path):
+        # This would be implemented for LLAVA models
+        return []

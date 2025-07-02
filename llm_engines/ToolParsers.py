@@ -3,6 +3,7 @@ from typing import override
 from models.models import *
 from models.models import ChatMessage
 import json
+import re
 
 class ToolParser(ABC):
 
@@ -10,9 +11,21 @@ class ToolParser(ABC):
     def parse_request(self, request: ChatRequest) -> ChatRequest:
         pass
     
-    @abstractmethod
     def parse_response(self, response: str) -> ChatMessage:
-        pass
+        try:
+            tool_call = json.loads(response.replace("\\", ""))
+            parsed_response = ChatMessage(role="assistant", content="", tool_calls = [{"function" : tool_call}])
+        except ValueError as e:
+            print("Didn't find tool call. Falling back to chat response")
+            print(e)
+            parsed_response = ChatMessage(role = "assistant", content = response)
+
+        #TODO: This is currently here for debugging, convert to logging before release
+        print('--------------------------------------------')
+        print(response)
+        print('--------------------------------------------')
+        
+        return parsed_response
 
 class NonNativeParser(ToolParser):
 
@@ -45,29 +58,36 @@ Here is a list of functions in JSON format that you can invoke.
                 request.messages[0].content = ""
 
             request.messages[0].content += self.SYS_PROMPT_ADDON + f'\n{request.model_dump(include={'tools'})}\n'
+            request.tools = []
 
+        return request
+    
+class NativeToolParser(ToolParser):
+
+    #NOTE: These tags depend on the model. Qwen uses these, but other models
+    #      might need different tags.
+    tool_start_tag = "<tool_call>"
+    tool_end_tag   = "</tool_call>"
+
+    @override
+    def parse_request(self, request: ChatRequest) -> ChatRequest:
         return request
     
     @override
     def parse_response(self, response: str) -> ChatMessage:
-        try:
-            tool_call = json.loads(response.replace("\\", ""))
-            parsed_response = ChatMessage(role="assistant", content="", tool_calls = [{"function" : tool_call}])
-        except ValueError as e:
-            print("Didn't find tool call. Falling back to chat response")
-            print(e)
-            parsed_response = ChatMessage(role = "assistant", content = response)
+        tool_call = re.search(fr"{self.tool_start_tag}(.*?){self.tool_end_tag}",
+                                response,
+                                re.DOTALL)
 
-        #TODO: This is currently here for debugging, convert to logging before release
-        print('--------------------------------------------')
-        print(response)
-        print('--------------------------------------------')
-        
-        return parsed_response
+        if tool_call:
+            response = tool_call.group(1)
+
+        return super().parse_response(response)
 
 class ToolParserFactory:
     __typesMapping: dict[str, type[ToolParser]] = {
-        "non-native": NonNativeParser
+        "non-native": NonNativeParser,
+        "native":     NativeToolParser
     }
 
     def create(self, type: str) -> ToolParser | None:

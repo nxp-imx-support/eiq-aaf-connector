@@ -50,6 +50,9 @@ class ModelManager:
             return self.__load_model(model_config, background_tasks)
         else:
             if self.models[model_config.name].ready:
+                
+                # Update the tool parser with the one requested
+                self.models[model_config.name].set_tool_parser(model_config.tool_calling)
                 return MMOpStatus.MODEL_ALREADY_LOADED
             else:
                 return MMOpStatus.IN_PROGRESS
@@ -76,9 +79,10 @@ class ModelManager:
             self.models[model_config.name] = llm
             if background_tasks:
                 background_tasks.add_task(llm.load_model)
+                return MMOpStatus.IN_PROGRESS
             else:
                 llm.load_model()
-            return MMOpStatus.IN_PROGRESS
+                return MMOpStatus.SUCCESS
         else:
             return MMOpStatus.INVALID_REQUEST
         

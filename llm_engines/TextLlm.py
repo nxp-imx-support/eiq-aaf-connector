@@ -8,17 +8,17 @@ from .Llm import Llm
 from config.model_config import *
 from typing import override
 from models.models import *
+import time
 
 class TextLlm(Llm):
     
     @override
     def load_model(self) -> None:
-        self.llm.api_set_tokenizer(self.tokenizer)
+        self.llm.api_set_tokenizer(None)
 
         self.llm.api_loadmodel()
         
-        #FIXME: We need to move this function from C++ into the python code.
-        llmParams = kinara_llm.getParams()
+        llmParams = self.get_default_params("sampling")
         self.llm.set_params(llmParams)
         self._ready = True
 
@@ -26,52 +26,99 @@ class TextLlm(Llm):
     def unload_model(self) -> bool:
         return self.llm.api_unloadmodel()
 
-    @override
-    def get_full_response(self,  request: ChatRequest) -> ChatMessage:
+    def pre_parse_request(self, request: ChatRequest) -> ChatRequest:
         if self.tool_parser:
             request = self.tool_parser.parse_request(request)
-        
-        if request.messages[0].content and request.messages[0].role == "system":
-            self.tokenizer.set_system_prompt(request.messages[0].content)
-            request.messages.pop(0)
-
-        prompt = "\n".join(f"{m.role}: {m.content}" for m in request.messages if m.content)
-
-        #TODO: This is currently here for debugging, replace with logging before release 
-        print("========================================================")
-        print(prompt)
-        print("========================================================")
-        
-        self.llm.api_generate_stream(prompt)
-        
-        response = ""
-        TTFT = ""
-        firstTokenFlag = 1
-
-        while True:
-            try:
-                outputToken = self.llm.api_get_generated_token()
-            except UnicodeDecodeError as e:
-                continue
-
-            if len(outputToken) > 0:
-                if firstTokenFlag == 1:
-                    if outputToken == "\n":
-                        outputToken = ""
-                    TTFT = self.llm.get_time_first_token()
-                    firstTokenFlag = 0
-            
-                output_stats = "Time to first token: " + str(TTFT) + " | Tokens/Second: " + str(self.llm.get_time_token_sec())
-                
-                response += outputToken
-
-            if self.llm.api_generate_status() != kinara_llm.GenerateStatus.Generating and len(outputToken) == 0:
-                print()
-                break
-        
-        if self.tool_parser:
-            response = self.tool_parser.parse_response(response)
         else:
-            response = ChatMessage(role = "assistant", content = response)
+            request.tools = []
 
-        return response
+        return request
+    
+    def post_parse_request(self, response: str) -> ChatMessage:
+        if self.tool_parser:
+            parsed_response = self.tool_parser.parse_response(response)
+        else:
+            parsed_response = ChatMessage(role = "assistant", content = response)
+        return parsed_response
+    
+    def response_generator(self, token_ids: list[int]):
+        print("generate_response ", token_ids)
+        self.llm.api_generate_stream(token_ids)
+        response = ""
+        first_token = True
+        # Get generated tokens one by one
+        while True:
+            status = self.llm.api_generate_status()
+            if status == kinara_llm.GenerateStatus.Generating:
+                token = self.llm.api_get_generated_token_ids()
+                if token:
+                    # print(token, end=" ", flush=True)
+                    print(self.tokenizer.decode(token), end="", flush=True)
+                    response = self.tokenizer.decode(token)
+                    stats = self.llm.get_performance_statistics()
+                    if first_token is True:
+                        first_token = False
+
+                    yield response
+                time.sleep(0.01)  # Small delay to avoid busy waiting
+            elif status == kinara_llm.GenerateStatus.Stopped:
+                print("\nGeneration completed")
+                break
+            elif status == kinara_llm.GenerateStatus.Error:
+                print("\nError during generation")
+                break
+            elif status == kinara_llm.GenerateStatus.Abort:
+                print("\nGeneration aborted")
+                break
+
+    @override
+    def get_full_response(self, request: ChatRequest) -> ChatMessage:
+        request = self.pre_parse_request(request)
+        
+        if not request.tools:
+            request.tools = []
+
+        token_ids = self.tokenizer.encode_chat(messages = request.messages,
+                                               tools = request.tools)
+
+        response = "".join(self.response_generator(token_ids))
+
+        return self.post_parse_request(response)
+    
+    def get_default_params(self, post_processing_approach: str) -> dict[str, int | float | str]:
+
+        # Default to Greedy
+        temperature = 0
+        top_k = 0
+        top_p = 0.0
+
+        if post_processing_approach == "sampling":
+            temperature = 0.2
+            top_k = 40
+            top_p = 0.9
+        elif post_processing_approach == "greedy":
+            temperature = 0
+            top_k = 0
+            top_p = 0.0
+        
+        params = {
+        "generate_max_tokens": 512,
+        "n_ctx": 2048,
+        "seed": 42,
+        "temperature": temperature,
+        "top_k": top_k,
+        "top_p": top_p,
+        "repeat_penalty": 1.12,
+        "repeat_last_n": 32,
+        "n_vocab": 151936,
+        "ngram_penalty": 0,
+        "target_token_post_mcp": 1,
+        "target_token_pre_mcp": 1,
+        "target_prompt_post_mcp": 1,
+        "target_prompt_pre_mcp": 1,
+        "is_model_specd" : 0,
+        "frequency_penalty" : 1.12,
+        "suppress_penalty" : 100.0
+        }
+
+        return params

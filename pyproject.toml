@@ -22,7 +22,6 @@ dependencies = [
     "pillow==11.2.1",
     "pytest>=8.3.5",
     "pytest-dependency>=0.6.0",
-    "python-tokenizer",
     "pyyaml==6.0.2",
     "regex==2024.11.6",
     "requests==2.32.3",
@@ -39,6 +38,3 @@ dependencies = [
     "urllib3==2.4.0",
     "uvicorn>=0.34.2",
 ]
-
-[tool.uv.sources]
-python-tokenizer = { path = "/usr/share/llm/python-modules" }
