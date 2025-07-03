@@ -1,0 +1,32 @@
+{
+    "available_models": [
+        {
+            "name": "llama-3-llava-next-8b",
+            "description": "Llama3 with Llava 8B instance",
+            "type": "text",
+            "tool_calling": "non-native",
+            "enabled": false
+        },
+        {
+            "name": "llama2-7b-specd",
+            "description": "Optimized Llama2 7B instance(text only).",
+            "type": "text",
+            "tool_calling": "non-native",
+            "enabled": false
+        },
+        {
+            "name": "qwen2.5-coder-1.5b",
+            "description": "Qwen2.5-coder 1.5B instance with code generation support.",
+            "type": "text",
+            "tool_calling": "non-native",
+            "enabled": false
+        },
+        {
+            "name": "qwen2_5-7b-float-int4",
+            "description": "Qwen2.5 7B instance",
+            "type": "text",
+            "tool_calling": "non-native",
+            "enabled": false
+        }
+    ]
+}
