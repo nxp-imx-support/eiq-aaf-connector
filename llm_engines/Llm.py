@@ -32,6 +32,10 @@ class Llm(ABC):
         self.tool_parser = tool_parser_factory.create(tool_calling)
 
     @abstractmethod
+    def get_performance(self) -> dict:
+        pass
+
+    @abstractmethod
     def load_model(self):
         pass
 

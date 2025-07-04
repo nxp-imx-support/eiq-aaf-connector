@@ -79,3 +79,15 @@ async def chat_completions(req: ChatRequest):
         id=f"chatcmpl-{uuid.uuid4()}",
         choices=[Choice(message=result)]
     )
+
+@app.get("/metrics/")
+async def display_metrics(model_name: str):
+    
+    try:
+        model = model_manager.models[model_name]
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Model not found.")
+ 
+    response = model.get_performance()
+    
+    return {model.name: response}

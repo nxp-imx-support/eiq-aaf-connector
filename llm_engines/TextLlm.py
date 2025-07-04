@@ -122,3 +122,22 @@ class TextLlm(Llm):
         }
 
         return params
+
+    @override
+    def get_performance(self) -> dict:
+        model_performance_stats = self.llm.get_performance_statistics()
+
+        stats_names = [
+            "llm_load_duration", 
+            "llm_first_infer_duration", 
+            "llm_prompt_evaluation_duration",
+            "llm_generate_next_token_duration", 
+            "llm_token_generation_time", 
+            "llm_average_token_per_second",
+            "input_token_num", 
+            "generated_token_num"
+        ]
+
+        stats_dict = {name: getattr(model_performance_stats, name) for name in stats_names}
+
+        return stats_dict
