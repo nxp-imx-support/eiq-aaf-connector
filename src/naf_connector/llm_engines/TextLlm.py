@@ -3,17 +3,18 @@
 # OpenAI-compatible server for LLMs running on Kinara NPU
 #
 
-import kinara_llm_wrapper as kinara_llm
+from ..kinara_wrapper import kinara_llm_wrapper as kinara_llm
 from .Llm import Llm
 from config.model_config import *
 from typing import override
-from models.models import *
+from ..models.models import *
 import time
 
 class TextLlm(Llm):
     
     @override
     def load_model(self) -> None:
+        """Load the text LLM model and set up tokenizer and parameters."""
         self.llm.api_set_tokenizer(None)
 
         self.llm.api_loadmodel()
@@ -24,9 +25,24 @@ class TextLlm(Llm):
 
     @override
     def unload_model(self) -> bool:
+        """
+        Unload the text LLM model and free resources.
+        
+        Returns:
+            bool: True if model was successfully unloaded, False otherwise
+        """
         return self.llm.api_unloadmodel()
 
     def pre_parse_request(self, request: ChatRequest) -> ChatRequest:
+        """
+        Pre-process the chat request, handling tool parsing if available.
+        
+        Args:
+            request (ChatRequest): The incoming chat request to process
+            
+        Returns:
+            ChatRequest: The processed chat request with tools handled
+        """
         if self.tool_parser:
             request = self.tool_parser.parse_request(request)
         else:
@@ -35,6 +51,15 @@ class TextLlm(Llm):
         return request
     
     def post_parse_request(self, response: str) -> ChatMessage:
+        """
+        Post-process the response string into a ChatMessage object.
+        
+        Args:
+            response (str): The raw response string from the model
+            
+        Returns:
+            ChatMessage: The parsed response as a chat message
+        """
         if self.tool_parser:
             parsed_response = self.tool_parser.parse_response(response)
         else:
@@ -42,6 +67,15 @@ class TextLlm(Llm):
         return parsed_response
     
     def response_generator(self, token_ids: list[int]):
+        """
+        Generate streaming response tokens from the model given input token IDs.
+        
+        Args:
+            token_ids (list[int]): The input token IDs to generate from
+            
+        Yields:
+            str: Decoded token strings as they are generated
+        """
         print("generate_response ", token_ids)
         self.llm.api_generate_stream(token_ids)
         response = ""
@@ -73,6 +107,15 @@ class TextLlm(Llm):
 
     @override
     def get_full_response(self, request: ChatRequest) -> ChatMessage:
+        """
+        Generate a complete response for the given chat request.
+        
+        Args:
+            request (ChatRequest): The chat request containing messages and tools
+            
+        Returns:
+            ChatMessage: The parsed response message from the model
+        """
         request = self.pre_parse_request(request)
         
         if not request.tools:
@@ -86,6 +129,16 @@ class TextLlm(Llm):
         return self.post_parse_request(response)
     
     def get_default_params(self, post_processing_approach: str) -> dict[str, int | float | str]:
+        """
+        Get default parameters for the LLM based on the specified post-processing approach.
+        
+        Args:
+            post_processing_approach (str): The generation approach ("sampling" or "greedy")
+            
+        Returns:
+            dict[str, int | float | str]: Dictionary containing generation parameters including
+                temperature, top_k, top_p, and other model configuration settings
+        """
 
         # Default to Greedy
         temperature = 0

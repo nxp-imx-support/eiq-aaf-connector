@@ -1,7 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import override
-from models.models import *
-from models.models import ChatMessage
+from ..models.models import *
 import json
 import re
 

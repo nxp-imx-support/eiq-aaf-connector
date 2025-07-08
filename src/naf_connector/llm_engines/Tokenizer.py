@@ -3,7 +3,7 @@
 from transformers import AutoTokenizer
 import os
 
-from models.models import ChatMessage, Tool
+from ..models.models import ChatMessage, Tool
 
 class Tokenizer():
     def __init__(self, tokenizer_path, use_chat_template) -> None:
@@ -51,7 +51,7 @@ class Tokenizer():
         # add chat template
 
         messages = [
-            self.messages[0],
+            self.messages[0] if len(self.messages) > 0 else {"role": "system", "content": "You are a helpful assistant."},
             {"role": "user", "content": ip_str}
         ]
         text = self.tokenizer.apply_chat_template(
@@ -90,7 +90,7 @@ class Tokenizer():
         # Simple decoding - in a real implementation, you would use a proper tokenizer
         return self.decode(token_ids)
     
-    def decode(self, token_id) -> str:
+    def decode(self, token_id: int | str) -> str:
         ''' Returns output string form tokens array
         '''
 
@@ -98,6 +98,9 @@ class Tokenizer():
             self.token_cache.append(token_id)
         elif (isinstance(token_id, list)):
             self.token_cache.extend(token_id)
+        else:
+            raise ValueError("Input must be either an integer or a list of token IDs")
+    
         detokenized_out = self.tokenizer.decode(self.token_cache)
         printable_text = "overwrite"
 

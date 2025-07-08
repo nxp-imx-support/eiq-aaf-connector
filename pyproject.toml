@@ -1,5 +1,5 @@
 [project]
-name = "kinara-openai-server"
+name = "naf-connector"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"

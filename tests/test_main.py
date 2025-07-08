@@ -1,15 +1,12 @@
-from main import app
-from models.models import LlmConfig
+from src.naf_connector.main import app
+from src.naf_connector.models.models import LlmConfig
+from .common import *
 
 from fastapi.testclient import TestClient
 from fastapi import status
 import pytest
 
 import time
-
-
-TEST_MODEL_NAME         = "qwen2_5-7b-float-int4"
-TEST_TOOL_CALLING_MODES = ["non-native", "native"]
 
 client = TestClient(app)
 
@@ -42,6 +39,7 @@ def test_load_model():
 
     wait_model_load(TEST_MODEL_NAME)
 
+# @pytest.mark.skip()
 def test_unload_model():
     response = client.get("/v1/models")
     assert response.status_code == status.HTTP_200_OK
@@ -81,6 +79,7 @@ def unload_model():
     if response.status_code != status.HTTP_404_NOT_FOUND:
         response = client.delete(f"/v1/models/{TEST_MODEL_NAME}")
 
+# @pytest.mark.skip()
 @pytest.mark.parametrize("run_number", [1, 2])
 def test_load_unload_model_twice(run_number):
     if run_number == 1:

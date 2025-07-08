@@ -1,6 +1,6 @@
 from pydantic import ValidationError
-from llm_engines import *
-from models.models import *
+from ..llm_engines import *
+from ..models.models import *
 from enum import Enum
 from fastapi import BackgroundTasks
 

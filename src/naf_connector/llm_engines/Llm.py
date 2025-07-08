@@ -1,10 +1,10 @@
 from abc import ABC, abstractmethod
 from config.model_config import *
-from models.models import *
+from ..models.models import *
 from .ToolParsers import ToolParserFactory, ToolParser
 from .Tokenizer import Tokenizer
 
-import kinara_llm_wrapper as kinara_llm
+from ..kinara_wrapper import kinara_llm_wrapper as kinara_llm
 
 class Llm(ABC):
 

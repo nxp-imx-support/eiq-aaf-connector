@@ -3,7 +3,7 @@
 # Basic Text Prompt-Response loop for llama2 running on Kinara NPU
 #
 
-import kinara_llm_wrapper as kinara_llm
+import src.naf_connector.kinara_wrapper.kinara_llm_wrapper as kinara_llm
 
 LLM_CONFIG_PATH = "/usr/share/llm/llama2-7b-specd/config/kinara_llm_config.json"
 TOKENIZER_PATH  = "/usr/share/llm/llama2-7b-specd/tokenizer"
