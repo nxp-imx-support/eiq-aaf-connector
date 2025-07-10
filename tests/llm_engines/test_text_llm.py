@@ -173,30 +173,30 @@ class TestTextLlm:
         """Test getting default parameters for sampling approach"""
         result = self.text_llm.get_default_params("sampling")
         
-        assert result["temperature"] == 0.2
-        assert result["top_k"] == 40
-        assert result["top_p"] == 0.9
-        assert result["generate_max_tokens"] == 512
-        assert result["n_ctx"] == 2048
-        assert result["seed"] == 42
+        assert result.temperature == 0.2
+        assert result.top_k == 40
+        assert result.top_p == 0.9
+        assert result.generate_max_tokens == 512
+        assert result.n_ctx == 2048
+        assert result.seed == 42
 
     def test_get_default_params_greedy(self):
         """Test getting default parameters for greedy approach"""
         result = self.text_llm.get_default_params("greedy")
         
-        assert result["temperature"] == 0
-        assert result["top_k"] == 0
-        assert result["top_p"] == 0.0
-        assert result["repeat_penalty"] == 1.12
-        assert result["repeat_last_n"] == 32
+        assert result.temperature == 0
+        assert result.top_k == 0
+        assert result.top_p == 0.0
+        assert result.repeat_penalty == 1.12
+        assert result.repeat_last_n == 32
 
     def test_get_default_params_unknown_approach(self):
         """Test getting default parameters for unknown approach defaults to greedy"""
         result = self.text_llm.get_default_params("unknown")
         
-        assert result["temperature"] == 0
-        assert result["top_k"] == 0
-        assert result["top_p"] == 0.0
+        assert result.temperature == 0
+        assert result.top_k == 0
+        assert result.top_p == 0.0
 
     def test_get_default_params_contains_all_required_keys(self):
         """Test that default parameters contain all required keys"""
@@ -210,7 +210,7 @@ class TestTextLlm:
         ]
         
         for key in required_keys:
-            assert key in result
+            assert hasattr(result, key)
 
     def test_response_generator_no_tokens_generated(self):
         """Test response generator when no tokens are generated"""
@@ -236,6 +236,86 @@ class TestTextLlm:
         
         assert responses == []
         self.mock_llm.api_generate_stream.assert_called_once_with([])
+
+    def test_get_performance_all_stats_present(self):
+        """Test get_performance returns all expected statistics"""
+        mock_stats = Mock()
+        mock_stats.llm_load_duration = 1.5
+        mock_stats.llm_first_infer_duration = 0.8
+        mock_stats.llm_prompt_evaluation_duration = 0.3
+        mock_stats.llm_generate_next_token_duration = 0.05
+        mock_stats.llm_token_generation_time = 2.1
+        mock_stats.llm_average_token_per_second = 25.4
+        mock_stats.input_token_num = 100
+        mock_stats.generated_token_num = 50
+        
+        self.mock_llm.get_performance_statistics.return_value = mock_stats
+        
+        result = self.text_llm.get_performance()
+        
+        expected_keys = [
+            "llm_load_duration", 
+            "llm_first_infer_duration", 
+            "llm_prompt_evaluation_duration",
+            "llm_generate_next_token_duration", 
+            "llm_token_generation_time", 
+            "llm_average_token_per_second",
+            "input_token_num", 
+            "generated_token_num"
+        ]
+        
+        assert len(result) == len(expected_keys)
+        for key in expected_keys:
+            assert key in result
+        
+        assert result["llm_load_duration"] == 1.5
+        assert result["llm_first_infer_duration"] == 0.8
+        assert result["llm_prompt_evaluation_duration"] == 0.3
+        assert result["llm_generate_next_token_duration"] == 0.05
+        assert result["llm_token_generation_time"] == 2.1
+        assert result["llm_average_token_per_second"] == 25.4
+        assert result["input_token_num"] == 100
+        assert result["generated_token_num"] == 50
+
+    def test_get_performance_calls_llm_method(self):
+        """Test that get_performance calls the correct LLM method"""
+        mock_stats = Mock()
+        self.mock_llm.get_performance_statistics.return_value = mock_stats
+        
+        self.text_llm.get_performance()
+        
+        self.mock_llm.get_performance_statistics.assert_called_once()
+
+    def test_get_performance_missing_attributes(self):
+        """Test get_performance when stats object is missing some attributes"""
+        mock_stats = Mock()
+        mock_stats.llm_load_duration = 1.0
+        mock_stats.llm_first_infer_duration = 0.5
+        del mock_stats.llm_prompt_evaluation_duration
+        
+        self.mock_llm.get_performance_statistics.return_value = mock_stats
+        
+        with pytest.raises(AttributeError):
+            self.text_llm.get_performance()
+
+    def test_get_performance_return_type(self):
+        """Test that get_performance returns a dictionary"""
+        mock_stats = Mock()
+        mock_stats.llm_load_duration = 1.0
+        mock_stats.llm_first_infer_duration = 0.5
+        mock_stats.llm_prompt_evaluation_duration = 0.2
+        mock_stats.llm_generate_next_token_duration = 0.01
+        mock_stats.llm_token_generation_time = 1.5
+        mock_stats.llm_average_token_per_second = 20.0
+        mock_stats.input_token_num = 50
+        mock_stats.generated_token_num = 25
+        
+        self.mock_llm.get_performance_statistics.return_value = mock_stats
+        
+        result = self.text_llm.get_performance()
+        
+        assert isinstance(result, dict)
+        assert len(result) == 8
 
 
 class TestTextLlmIntegration:
@@ -267,26 +347,26 @@ class TestTextLlmIntegration:
         ]
         
         for key in required_keys:
-            assert key in sampling_params, f"Missing required key: {key}"
+            assert hasattr(sampling_params, key), f"Missing required key: {key}"
         
         # Verify parameter types and ranges
-        assert isinstance(sampling_params["generate_max_tokens"], int)
-        assert sampling_params["generate_max_tokens"] > 0
+        assert isinstance(sampling_params.generate_max_tokens, int)
+        assert sampling_params.generate_max_tokens > 0
         
-        assert isinstance(sampling_params["temperature"], (int, float))
-        assert 0 <= sampling_params["temperature"] <= 2.0
+        assert isinstance(sampling_params.temperature, (int, float))
+        assert 0 <= sampling_params.temperature <= 2.0
         
-        assert isinstance(sampling_params["top_k"], int)
-        assert sampling_params["top_k"] >= 0
+        assert isinstance(sampling_params.top_k, int)
+        assert sampling_params.top_k >= 0
         
-        assert isinstance(sampling_params["top_p"], (int, float))
-        assert 0 <= sampling_params["top_p"] <= 1.0
+        assert isinstance(sampling_params.top_p, (int, float))
+        assert 0 <= sampling_params.top_p <= 1.0
         
         # Test greedy parameters
         greedy_params = self.text_llm.get_default_params("greedy")
-        assert greedy_params["temperature"] == 0
-        assert greedy_params["top_k"] == 0
-        assert greedy_params["top_p"] == 0.0
+        assert greedy_params.temperature == 0
+        assert greedy_params.top_k == 0
+        assert greedy_params.top_p == 0.0
 
     def test_get_default_params_consistency(self):
         """Test that get_default_params returns consistent results"""
@@ -299,6 +379,6 @@ class TestTextLlmIntegration:
         sampling_params = self.text_llm.get_default_params("sampling")
         greedy_params = self.text_llm.get_default_params("greedy")
         
-        assert sampling_params["temperature"] != greedy_params["temperature"]
-        assert sampling_params["top_k"] != greedy_params["top_k"]
-        assert sampling_params["top_p"] != greedy_params["top_p"]
+        assert sampling_params.temperature != greedy_params.temperature
+        assert sampling_params.top_k != greedy_params.top_k
+        assert sampling_params.top_p != greedy_params.top_p

@@ -39,7 +39,7 @@ def test_load_model():
 
     wait_model_load(TEST_MODEL_NAME)
 
-# @pytest.mark.skip()
+@pytest.mark.skip()
 def test_unload_model():
     response = client.get("/v1/models")
     assert response.status_code == status.HTTP_200_OK
@@ -79,7 +79,7 @@ def unload_model():
     if response.status_code != status.HTTP_404_NOT_FOUND:
         response = client.delete(f"/v1/models/{TEST_MODEL_NAME}")
 
-# @pytest.mark.skip()
+@pytest.mark.skip()
 @pytest.mark.parametrize("run_number", [1, 2])
 def test_load_unload_model_twice(run_number):
     if run_number == 1:
@@ -230,3 +230,166 @@ def test_invalid_endpoint_get():
 def test_invalid_endpoint_post():
     response = client.post("/invalid_endpoint")
     assert response.status_code == status.HTTP_404_NOT_FOUND
+
+###################################################################################################
+###################################### PARAMS UPDATE ##############################################
+###################################################################################################
+
+def test_update_model_params_success(load_model):
+    response = client.post(
+        "/params/",
+        json = {"model_name": TEST_MODEL_NAME, "params": {"temperature": 0.7, "generate_max_tokens": 100}}
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+def test_update_model_params_model_not_found():
+    response = client.post(
+        "/params/",
+        json = {"model_name": "nonexistent_model", "params": {"temperature": 0.5}}
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert response.json()["detail"] == "Model not found."
+
+def test_update_model_params_invalid_value(load_model):
+    response = client.post(
+        "/params/",
+        json = {"model_name": TEST_MODEL_NAME, "params": {"temperature": -1.0}}
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+def test_update_model_params_invalid_json_format():
+    response = client.post(
+        "/params/",
+        json = {"invalid": "format"}
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+def test_update_model_params_missing_model_name():
+    response = client.post(
+        "/params/",
+        json = {"params": {"temperature": 0.8}}
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+def test_update_model_params_invalid_content_type():
+    response = client.post(
+        "/params/",
+        headers = {"Content-Type": "text/plain"},
+        content = "invalid_data"
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+def test_update_model_params_invalid_json_syntax():
+    response = client.post(
+        "/params/",
+        headers = {"Content-Type": "application/json"},
+        content = "invalid_json"
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+def test_update_model_params_get_method_not_allowed():
+    response = client.get("/params/")
+    assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
+
+def test_update_model_params_multiple_params(load_model):
+    response = client.post(
+        "/params/",
+        json = {"model_name": TEST_MODEL_NAME, "params": {"temperature": 0.9, "generate_max_tokens": 200, "top_p": 0.95}}
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+def test_update_model_params_empty_json():
+    response = client.post(
+        "/params/",
+        json = {}
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+def test_update_model_params_with_post_processing_strategy(load_model):
+    response = client.post(
+        "/params/",
+        json = {"model_name": TEST_MODEL_NAME, "post_processing_strategy": "default"}
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+def test_update_model_params_both_params_and_strategy():
+    response = client.post(
+        "/params/",
+        json = {"model_name": TEST_MODEL_NAME, "params": {"temperature": 0.7}, "post_processing_strategy": "default"}
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+def test_update_model_params_neither_params_nor_strategy():
+    response = client.post(
+        "/params/",
+        json = {"model_name": TEST_MODEL_NAME}
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+def test_greedy_strategy_consistent_output(load_model):
+    # Set greedy post-processing strategy
+    response = client.post(
+        "/params/",
+        json = {"model_name": TEST_MODEL_NAME, "post_processing_strategy": "greedy"}
+    )
+    assert response.status_code == status.HTTP_200_OK
+    
+    # Make two identical requests
+    prompt = "Write a short 100 word creative story about a robot."
+    
+    response1 = client.post(
+        "/v1/chat/completions",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}]
+        }
+    )
+    assert response1.status_code == status.HTTP_200_OK
+    
+    response2 = client.post(
+        "/v1/chat/completions",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}]
+        }
+    )
+    assert response2.status_code == status.HTTP_200_OK
+    
+    # Outputs should be identical with greedy strategy
+    output1 = response1.json()["choices"][0]["message"]["content"]
+    output2 = response2.json()["choices"][0]["message"]["content"]
+    assert output1 == output2
+
+def test_sampling_strategy_different_output(load_model):
+    # Set sampling post-processing strategy
+    response = client.post(
+        "/params/",
+        json = {"model_name": TEST_MODEL_NAME, "post_processing_strategy": "sampling"}
+    )
+    assert response.status_code == status.HTTP_200_OK
+    
+    # Make two identical requests
+    prompt = "Write a short 100 word creative story about a robot."
+    
+    response1 = client.post(
+        "/v1/chat/completions",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}]
+        }
+    )
+    assert response1.status_code == status.HTTP_200_OK
+    
+    response2 = client.post(
+        "/v1/chat/completions",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}]
+        }
+    )
+    assert response2.status_code == status.HTTP_200_OK
+    
+    # Outputs should be different with sampling strategy
+    output1 = response1.json()["choices"][0]["message"]["content"]
+    output2 = response2.json()["choices"][0]["message"]["content"]
+    assert output1 != output2

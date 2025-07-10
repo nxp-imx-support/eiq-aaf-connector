@@ -32,6 +32,10 @@ class Llm(ABC):
         self.tool_parser = tool_parser_factory.create(tool_calling)
 
     @abstractmethod
+    def update_params(self, request: LLMParamsRequest) -> int:
+        pass
+    
+    @abstractmethod
     def get_performance(self) -> dict:
         pass
 
@@ -48,7 +52,7 @@ class Llm(ABC):
         pass
 
     @abstractmethod
-    def get_default_params(self, post_processing_approach: str) -> dict[str, int | float | str]:
+    def get_default_params(self, post_processing_approach: str) -> LLMParams:
         pass
 
     @property

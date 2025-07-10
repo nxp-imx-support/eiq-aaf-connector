@@ -19,8 +19,8 @@ class TextLlm(Llm):
 
         self.llm.api_loadmodel()
         
-        llmParams = self.get_default_params("sampling")
-        self.llm.set_params(llmParams)
+        self.llmParams = self.get_default_params("sampling")
+        self.llm.set_params(self.llmParams.model_dump())
         self._ready = True
 
     @override
@@ -128,7 +128,8 @@ class TextLlm(Llm):
 
         return self.post_parse_request(response)
     
-    def get_default_params(self, post_processing_approach: str) -> dict[str, int | float | str]:
+    @override
+    def get_default_params(self, post_processing_approach: str) -> LLMParams:
         """
         Get default parameters for the LLM based on the specified post-processing approach.
         
@@ -154,27 +155,25 @@ class TextLlm(Llm):
             top_k = 0
             top_p = 0.0
         
-        params = {
-        "generate_max_tokens": 512,
-        "n_ctx": 2048,
-        "seed": 42,
-        "temperature": temperature,
-        "top_k": top_k,
-        "top_p": top_p,
-        "repeat_penalty": 1.12,
-        "repeat_last_n": 32,
-        "n_vocab": 151936,
-        "ngram_penalty": 0,
-        "target_token_post_mcp": 1,
-        "target_token_pre_mcp": 1,
-        "target_prompt_post_mcp": 1,
-        "target_prompt_pre_mcp": 1,
-        "is_model_specd" : 0,
-        "frequency_penalty" : 1.12,
-        "suppress_penalty" : 100.0
-        }
+        params = LLMParams(temperature=temperature,
+                           top_k=top_k,
+                           top_p=top_p)
 
         return params
+
+    @override
+    def update_params(self, request: LLMParamsRequest) -> int:
+        if request.post_processing_strategy:
+            self.llmParams = self.get_default_params(request.post_processing_strategy)
+        elif request.params:
+            try:
+                self.llmParams.update(**request.params)
+            except:
+                raise ValueError("Invalid LLMParamsRequest: Invalid params provided")
+        else:
+            raise ValueError("Invalid LLMParamsRequest: No post-processing strategy or params provided")
+
+        return self.llm.set_params(self.llmParams.model_dump())
 
     @override
     def get_performance(self) -> dict:

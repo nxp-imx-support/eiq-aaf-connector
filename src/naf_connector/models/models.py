@@ -1,6 +1,5 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator, Field
 from typing import Optional, Any
-
 
 class ModelInfo(BaseModel):
     id: str
@@ -49,3 +48,52 @@ class LlmConfig(BaseModel):
 
 class ServerConfig(BaseModel):
     available_models: list[LlmConfig]
+    
+class LLMParams(BaseModel):
+    model_config = ConfigDict(validate_assignment=True)
+
+    generate_max_tokens: int = 512
+    n_ctx: int = 2048
+    seed: int = 42
+    temperature: float = Field(ge=0.0, le=2.0)
+    top_k: int = Field(ge=0)
+    top_p: float = Field(ge=0.0, le=1.0)
+    repeat_penalty: float = 1.12
+    repeat_last_n: int = 32
+    n_vocab: int = 152064
+    ngram_penalty: int = 10
+    target_token_post_mcp: int = Field(default=1, ge=0, le=1)
+    target_token_pre_mcp: int = Field(default=1, ge=0, le=1)
+    target_prompt_post_mcp: int = Field(default=1, ge=0, le=1)
+    target_prompt_pre_mcp: int = Field(default=1, ge=0, le=1)
+    is_model_specd: int = 0
+    frequency_penalty: float = 1.12
+    suppress_penalty: float = 100.0
+
+    def update(self, **new_data):
+        for key, value in new_data.items():
+            setattr(self, key, value)
+    
+    @model_validator(mode='after')
+    def validate_model(self):
+        if self.top_k is not None and self.top_k > self.n_vocab:
+            raise ValueError("Top_k must be smaller than vocab_size")
+        return self
+
+class LLMParamsRequest(BaseModel):
+    """
+    Represents a request for LLM parameters modification.
+    """
+    model_name: str
+    post_processing_strategy: Optional[str] = None
+    params: Optional[dict[str, int | float | str]] = None
+
+    
+    @model_validator(mode='after')
+    def validate_model(self):
+        if self.post_processing_strategy is not None and self.params is not None:
+            raise ValueError("Only one of 'post_processing_strategy' or 'params' can be provided, not both")
+        if self.post_processing_strategy is None and self.params is None:
+            raise ValueError("Either 'post_processing_strategy' or 'params' must be provided")
+        return self
+    

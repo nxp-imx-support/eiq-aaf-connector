@@ -81,7 +81,6 @@ async def chat_completions(req: ChatRequest):
 
 @app.get("/metrics/")
 async def display_metrics(model_name: str):
-    
     try:
         model = model_manager.models[model_name]
     except KeyError:
@@ -90,3 +89,17 @@ async def display_metrics(model_name: str):
     response = model.get_performance()
     
     return {model.name: response}
+
+@app.post("/params")
+async def update_model_params(req: LLMParamsRequest):
+    try:
+        model = model_manager.models[req.model_name]
+        if model.update_params(req) != 0:
+            raise ValueError("Failed to update model parameters")
+    except KeyError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail="Model not found.")
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail=str(e))
+    
