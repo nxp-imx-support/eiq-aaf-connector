@@ -1,0 +1,525 @@
+openapi: 3.0.0
+info:
+  title: Kinara OpenAI-Compatible Server
+  description: OpenAI-compatible server for LLMs running on Kinara NPU
+  version: 1.0.0
+  
+servers:
+  - url: http://localhost:8000
+
+paths:
+  /v1/models:
+    get:
+      summary: List all models
+      operationId: listModels
+      tags:
+        - Models
+      responses:
+        '200':
+          description: List of available models
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ModelInfo'
+    
+    post:
+      summary: Add a new model
+      operationId: addModel
+      tags:
+        - Models
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LlmConfig'
+      responses:
+        '201':
+          description: Model already loaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
+        '202':
+          description: Model loading initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
+        '422':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  
+  /v1/models/{model_name}:
+    get:
+      summary: Get model details
+      operationId: getModel
+      tags:
+        - Models
+      parameters:
+        - name: model_name
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Name of the model
+      responses:
+        '200':
+          description: Model information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/ModelInfo'
+        '404':
+          description: Model not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+    
+    delete:
+      summary: Remove a model
+      operationId: removeModel
+      tags:
+        - Models
+      parameters:
+        - name: model_name
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Name of the model to remove
+      responses:
+        '200':
+          description: Model successfully removed
+        '404':
+          description: Model not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+        '500':
+          description: Could not delete model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+  
+  /v1/chat/completions:
+    post:
+      summary: Generate chat completions
+      operationId: chatCompletions
+      tags:
+        - Chat
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '200':
+          description: Chat completion response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+        '404':
+          description: Model not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+        '422':
+          description: Invalid request format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '503':
+          description: Model is still loading
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+  
+  /metrics/:
+    get:
+      summary: Get model performance metrics
+      operationId: getMetrics
+      tags:
+        - Metrics
+      parameters:
+        - name: model_name
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Name of the model
+      responses:
+        '200':
+          description: Model performance metrics
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  $ref: '#/components/schemas/ModelMetrics'
+        '404':
+          description: Model not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+  
+  /params:
+    post:
+      summary: Update model parameters
+      operationId: updateParams
+      tags:
+        - Parameters
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LLMParamsRequest'
+      responses:
+        '200':
+          description: Parameters updated successfully
+        '404':
+          description: Model not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+        '422':
+          description: Failed to update parameters or invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+
+components:
+  schemas:
+    ModelInfo:
+      type: object
+      required:
+        - id
+        - ready
+      properties:
+        id:
+          type: string
+          description: Model identifier
+        description:
+          type: string
+          description: Model description
+        ready:
+          type: boolean
+          description: Whether the model is ready for inference
+    
+    LlmConfig:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: Model name
+        model_path:
+          type: string
+          description: Path to the model files
+        tool_calling:
+          type: string
+          enum: [native, non-native, none]
+          description: Tool calling mode (native, non-native, or none)
+        config:
+          type: object
+          description: Model-specific configuration
+    
+    ChatRequest:
+      type: object
+      required:
+        - model
+        - messages
+      properties:
+        model:
+          type: string
+          description: ID of the model to use
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatMessage'
+        tools:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tool'
+          description: Available tools for function calling
+    
+    ChatMessage:
+      type: object
+      required:
+        - role
+        - content
+      properties:
+        role:
+          type: string
+          enum: [system, user, assistant]
+          description: Role of the message author
+        content:
+          type: string
+          description: Content of the message
+    
+    Tool:
+      type: object
+      required:
+        - type
+        - function
+      properties:
+        type:
+          type: string
+          enum: [function]
+          description: Type of tool (currently only function supported)
+        function:
+          $ref: '#/components/schemas/Function'
+    
+    Function:
+      type: object
+      required:
+        - name
+        - description
+        - parameters
+      properties:
+        name:
+          type: string
+          description: Name of the function
+        description:
+          type: string
+          description: Description of what the function does
+        parameters:
+          type: object
+          description: JSON Schema object describing the function parameters
+    
+    ChatResponse:
+      type: object
+      required:
+        - id
+        - choices
+      properties:
+        id:
+          type: string
+          description: Unique identifier for this completion
+        choices:
+          type: array
+          items:
+            $ref: '#/components/schemas/Choice'
+    
+    Choice:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          $ref: '#/components/schemas/ResponseMessage'
+    
+    ResponseMessage:
+      type: object
+      required:
+        - role
+      properties:
+        role:
+          type: string
+          default: assistant
+        content:
+          type: string
+          nullable: true
+          description: Generated text content
+        tool_calls:
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolCall'
+          description: Function calls made by the model
+    
+    ToolCall:
+      type: object
+      properties:
+        function:
+          type: object
+          properties:
+            name:
+              type: string
+              description: Name of the function to call
+            arguments:
+              type: object
+              description: Arguments to pass to the function
+    
+    ModelMetrics:
+      type: object
+      properties:
+        llm_load_duration:
+          type: number
+          description: Model load duration
+        llm_first_infer_duration:
+          type: number
+          description: First inference duration
+        llm_prompt_evaluation_duration:
+          type: number
+          description: Prompt evaluation duration
+        llm_generate_next_token_duration:
+          type: number
+          description: Next token generation duration
+        llm_token_generation_time:
+          type: number
+          description: Token generation time
+        llm_average_token_per_second:
+          type: number
+          description: Average tokens per second
+        input_token_num:
+          type: integer
+          description: Number of input tokens
+        generated_token_num:
+          type: integer
+          description: Number of generated tokens
+    
+    LLMParamsRequest:
+      type: object
+      required:
+        - model_name
+      properties:
+        model_name:
+          type: string
+          description: Name of the model to update
+        post_processing_strategy:
+          type: string
+          enum: [greedy, sampling]
+          description: Post-processing strategy (mutually exclusive with params)
+        params:
+          type: object
+          description: Model parameters to update (mutually exclusive with post_processing_strategy)
+          properties:
+            temperature:
+              type: number
+              minimum: 0
+              maximum: 2
+              description: Controls randomness in generation
+            top_p:
+              type: number
+              minimum: 0
+              maximum: 1
+              description: Nucleus sampling parameter
+            top_k:
+              type: integer
+              minimum: 0
+              description: Top-k sampling parameter
+            generate_max_tokens:
+              type: integer
+              minimum: 1
+              default: 512
+              description: Maximum number of tokens to generate
+            n_ctx:
+              type: integer
+              default: 2048
+              description: Context window size
+            seed:
+              type: integer
+              default: 42
+              description: Random seed for reproducible generation
+            repeat_penalty:
+              type: number
+              minimum: 0
+              default: 1.12
+              description: Penalty for repeating tokens
+            repeat_last_n:
+              type: integer
+              default: 32
+              description: Number of last tokens to consider for repeat penalty
+            n_vocab:
+              type: integer
+              default: 152064
+              description: Vocabulary size
+            ngram_penalty:
+              type: integer
+              default: 10
+              description: N-gram penalty
+            target_token_post_mcp:
+              type: integer
+              minimum: 0
+              maximum: 1
+              default: 1
+              description: Target token post MCP
+            target_token_pre_mcp:
+              type: integer
+              minimum: 0
+              maximum: 1
+              default: 1
+              description: Target token pre MCP
+            target_prompt_post_mcp:
+              type: integer
+              minimum: 0
+              maximum: 1
+              default: 1
+              description: Target prompt post MCP
+            target_prompt_pre_mcp:
+              type: integer
+              minimum: 0
+              maximum: 1
+              default: 1
+              description: Target prompt pre MCP
+            is_model_specd:
+              type: integer
+              default: 0
+              description: Whether model uses speculative decoding
+            frequency_penalty:
+              type: number
+              default: 1.12
+              description: Penalty for token frequency
+            suppress_penalty:
+              type: number
+              default: 100.0
+              description: Suppression penalty
+    
+    DetailResponse:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: string
+          description: Status message
+    
+    HTTPErrorResponse:
+      type: object
+      required:
+        - detail
+      properties:
+        detail:
+          type: string
+          description: Error message
+    
+    HTTPValidationError:
+      type: object
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            properties:
+              loc:
+                type: array
+                items:
+                  type: string
+              msg:
+                type: string
+              type:
+                type: string
