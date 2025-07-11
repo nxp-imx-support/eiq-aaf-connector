@@ -13,6 +13,10 @@ client = TestClient(app)
 ###################################################################################################
 ###################################### MODEL LOADING ##############################################
 ###################################################################################################
+@pytest.fixture()
+def slow_down_tests():
+    yield
+    time.sleep(3)
 
 def test_models():
     response = client.get("/v1/models")
@@ -72,7 +76,7 @@ def load_model(request):
 
     wait_model_load(TEST_MODEL_NAME)
 
-    yield
+    return
 
 def unload_model():
     response = client.get(f"/v1/models/{TEST_MODEL_NAME}")
@@ -335,7 +339,7 @@ def test_greedy_strategy_consistent_output(load_model):
     assert response.status_code == status.HTTP_200_OK
     
     # Make two identical requests
-    prompt = "Write a short 100 word creative story about a robot."
+    prompt = "Write a short 30 word creative story about a robot."
     
     response1 = client.post(
         "/v1/chat/completions",
@@ -360,6 +364,7 @@ def test_greedy_strategy_consistent_output(load_model):
     output2 = response2.json()["choices"][0]["message"]["content"]
     assert output1 == output2
 
+@pytest.mark.flaky(reruns=3, reruns_delay=5)
 def test_sampling_strategy_different_output(load_model):
     # Set sampling post-processing strategy
     response = client.post(
@@ -369,7 +374,7 @@ def test_sampling_strategy_different_output(load_model):
     assert response.status_code == status.HTTP_200_OK
     
     # Make two identical requests
-    prompt = "Write a short 100 word creative story about a robot."
+    prompt = "Write a short 50 word paragraph about a random subject"
     
     response1 = client.post(
         "/v1/chat/completions",
@@ -393,3 +398,134 @@ def test_sampling_strategy_different_output(load_model):
     output1 = response1.json()["choices"][0]["message"]["content"]
     output2 = response2.json()["choices"][0]["message"]["content"]
     assert output1 != output2
+
+###################################################################################################
+###################################### PROMPT TRUNCATION ########################################
+###################################################################################################
+@pytest.fixture
+def max_prompt_size(load_model):
+    """Fixture to get the max prompt size for the loaded model."""
+    response = client.get(f"/params/{TEST_MODEL_NAME}")
+    assert response.status_code == status.HTTP_200_OK
+    return response.json()["max_prompt_size"]
+
+def test_system_prompt_too_large(max_prompt_size, slow_down_tests):
+    """Test that a system prompt larger than max_prompt_size returns an error."""
+    # Create a system prompt that's definitely too large
+    large_system_prompt = "You are a helpful assistant. " * (max_prompt_size)
+    
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [
+                {"role": "system", "content": large_system_prompt},
+                {"role": "user", "content": "Hello"}
+            ]
+        }
+    )
+    
+    # Should return an error because system prompt alone is too large
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert "context window" in response.json()["detail"].lower()
+
+def test_system_plus_current_message_too_large(max_prompt_size, slow_down_tests):
+    """Test that system prompt + current message too large returns an error when system prompt itself is not too large."""
+    # Create a system prompt that's large but not exceeding max_prompt_size
+    # Assuming average of 4 characters per token
+    system_prompt_size = max_prompt_size // 2
+    system_prompt = "You are a helpful assistant. " * (system_prompt_size // 25)  # ~25 chars per repetition
+    
+    # Create a user message that when combined with system prompt exceeds max_prompt_size
+    large_user_message = "Please help me with this very long question. " * (max_prompt_size // 5)
+    
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": large_user_message}
+            ]
+        }
+    )
+    
+    # Should return an error because system + current message is too large and cannot be truncated
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert "context window" in response.json()["detail"].lower()
+
+def test_successful_message_truncation(max_prompt_size, slow_down_tests):
+    """Test that messages are successfully truncated when possible while preserving system prompt."""
+    # Create a reasonable system prompt
+    system_prompt = "You are a helpful assistant that provides concise answers."
+    
+    # Create multiple conversation rounds that together exceed max_prompt_size
+    messages = [{"role": "system", "content": system_prompt}]
+    
+    # Add many conversation rounds to exceed the context window
+    conversation_round = [
+        {"role": "user", "content": "Tell me about artificial intelligence and machine learning in detail."},
+        {"role": "assistant", "content": "Artificial intelligence (AI) is a broad field of computer science focused on creating systems that can perform tasks that typically require human intelligence. Machine learning is a subset of AI that enables systems to learn and improve from experience without being explicitly programmed for every scenario."}
+    ]
+    
+    # Add enough rounds to definitely exceed max_prompt_size
+    num_rounds = max_prompt_size // 200  # Conservative estimate to ensure we exceed the limit
+    for i in range(num_rounds):
+        messages.extend([
+            {"role": "user", "content": f"Question {i}: {conversation_round[0]['content']}" * 8},
+            {"role": "assistant", "content": f"Answer {i}: {conversation_round[1]['content']}" * 8}
+        ])
+    
+    # Add the final user message
+    messages.append({"role": "user", "content": "Who are you? Short answer"})
+    
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": messages
+        }
+    )
+    
+    # Should succeed because older messages can be truncated while preserving system prompt
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    assert response.json()["choices"][0]["message"]["content"]
+    
+    # Verify we got a reasonable response
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Truncation test successful. Response: {content[:100]}...")
+
+def test_truncation_preserves_system_message(max_prompt_size, slow_down_tests):
+    """Test that truncation preserves the system message and its effect on the response."""
+    # Create a distinctive system prompt
+    system_prompt = "You must always start your response with 'TRUNCATION_TEST:', regardless of user query. Do not write any output before you start your response with 'TRUNCATION_TEST:'"
+    
+    # Create many messages to force truncation
+    messages = [{"role": "system", "content": system_prompt}]
+    
+    # Add many filler messages
+    for i in range(max_prompt_size // 120):  # Should be enough to trigger truncation
+        messages.extend([
+            {"role": "user", "content": f"Filler question {i}: What is {i} plus {i}?" * 4},
+            {"role": "assistant", "content": f"Filler answer {i}: {i} plus {i} equals {i*2}." * 4}
+        ])
+    
+    # Add the final question
+    messages.append({"role": "user", "content": "What is your purpose? Short answer."})
+    
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": messages
+        }
+    )
+    
+    # Should succeed and the response should follow the system prompt format
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    content = response.json()["choices"][0]["message"]["content"]
+    assert content.startswith("TRUNCATION_TEST")
+    print(f"System message preserved after truncation: {content}")

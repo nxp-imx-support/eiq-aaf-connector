@@ -70,6 +70,7 @@ class ModelManager:
     def __load_model(self, model_config: LlmConfig, background_tasks: BackgroundTasks | None = None):
         params = {"model_name": model_config.name,
                       "model_description": model_config.description,
+                      "max_prompt_size": model_config.max_prompt_size,
                       "tool_calling": model_config.tool_calling,
                       "llm_path": model_config.llm_path,
                       "tokenizer_path": model_config.tokenizer_path}

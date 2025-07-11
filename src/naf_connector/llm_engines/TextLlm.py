@@ -76,7 +76,7 @@ class TextLlm(Llm):
         Yields:
             str: Decoded token strings as they are generated
         """
-        print("generate_response ", token_ids)
+        print("Prompt len:", len(token_ids))
         self.llm.api_generate_stream(token_ids)
         response = ""
         first_token = True
@@ -123,7 +123,29 @@ class TextLlm(Llm):
 
         token_ids = self.tokenizer.encode_chat(messages = request.messages,
                                                tools = request.tools)
+        truncated = False
+        while len(token_ids) > self.max_prompt_size:
+            truncated = False
+            if request.messages:
+                # Preserve system message if it exists
+                if request.messages[0].role == "system":
+                    # There is an argument to remove an entire round (user + assistant)
+                    # so as to not confuse the model. But this would throw it off if
+                    # the next user message is a follow-up question.
+                    if len(request.messages) > 2:
+                        request.messages.pop(1)
+                        truncated = True
+                elif len(request.messages) > 1:
+                    request.messages.pop(0)
+                    truncated = True
 
+                token_ids = self.tokenizer.encode_chat(messages=request.messages,
+                                                       tools=request.tools)
+            if not truncated:
+                raise ValueError("Prompt cannot fit in context window")
+
+        if truncated:
+            print("WARN: Prompt truncated to fit context window")
         response = "".join(self.response_generator(token_ids))
 
         return self.post_parse_request(response)

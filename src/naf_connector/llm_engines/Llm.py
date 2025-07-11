@@ -11,6 +11,7 @@ class Llm(ABC):
     def __init__(self,
                  model_name: str,
                  model_description: str,
+                 max_prompt_size: int,
                  tool_calling: str = "no",
                  llm_path: str = "",
                  tokenizer_path: str = ""):
@@ -25,6 +26,8 @@ class Llm(ABC):
         self._name = model_name
         self._description = model_description
         self.set_tool_parser(tool_calling)
+        self.max_prompt_size = max_prompt_size
+        self.llmParams: LLMParams
         self._ready = False
 
     def set_tool_parser(self, tool_calling:str):

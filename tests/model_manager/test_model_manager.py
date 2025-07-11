@@ -41,7 +41,8 @@ class TestModelManagerLoadModel:
             "model_description": "Test model",
             "tool_calling": "",
             "llm_path": "/path/to/llm",
-            "tokenizer_path": "/path/to/tokenizer"
+            "tokenizer_path": "/path/to/tokenizer",
+            "max_prompt_size": 2047
         }
         
         self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params)
@@ -71,7 +72,8 @@ class TestModelManagerLoadModel:
             "model_description": "Test model",
             "tool_calling": "",
             "llm_path": "/path/to/llm",
-            "tokenizer_path": "/path/to/tokenizer"
+            "tokenizer_path": "/path/to/tokenizer",
+            "max_prompt_size": 2047
         }
         
         self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params)
@@ -131,7 +133,8 @@ class TestModelManagerLoadModel:
             type="text",
             tool_calling="",
             llm_path="",
-            tokenizer_path=""
+            tokenizer_path="",
+            max_prompt_size=0
         )
         
         result = self.model_manager._ModelManager__load_model(model_config)
@@ -141,7 +144,8 @@ class TestModelManagerLoadModel:
             "model_description": "",
             "tool_calling": "",
             "llm_path": "",
-            "tokenizer_path": ""
+            "tokenizer_path": "",
+            "max_prompt_size": 0
         }
         
         self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params)
@@ -159,7 +163,8 @@ class TestModelManagerLoadModel:
             type="custom_type",
             tool_calling="non-native",
             llm_path="/custom/llm/path",
-            tokenizer_path="/custom/tokenizer/path"
+            tokenizer_path="/custom/tokenizer/path",
+            max_prompt_size=8888
         )
         
         self.model_manager._ModelManager__load_model(model_config)
@@ -172,7 +177,8 @@ class TestModelManagerLoadModel:
         assert params["tool_calling"] is "non-native"
         assert params["llm_path"] == "/custom/llm/path"
         assert params["tokenizer_path"] == "/custom/tokenizer/path"
-        assert len(params) == 5
+        assert params["max_prompt_size"] == 8888
+        assert len(params) == 6
     
     def test_load_model_background_tasks_none_explicitly(self):
         """Test model loading with explicitly None background tasks"""

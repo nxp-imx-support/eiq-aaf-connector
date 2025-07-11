@@ -46,6 +46,8 @@ class LlmConfig(BaseModel):
     llm_path: str = ""
     tokenizer_path: str = ""
 
+    max_prompt_size: int = 2047
+
 class ServerConfig(BaseModel):
     available_models: list[LlmConfig]
     

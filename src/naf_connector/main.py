@@ -71,8 +71,11 @@ async def chat_completions(req: ChatRequest):
     if not model.ready:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="Model is loading. Try again later.")
-
-    result = model.get_full_response(req)
+    try:
+        result = model.get_full_response(req)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            detail=str(e))
 
     return ChatResponse(
         id=f"chatcmpl-{uuid.uuid4()}",
@@ -102,4 +105,18 @@ async def update_model_params(req: LLMParamsRequest):
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                             detail=str(e))
+
+@app.get("/params/{model_name}")
+async def get_model_params(model_name: str):
+    try:
+        model = model_manager.models[model_name]
+    except KeyError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail="Model not found.")
+    
+    params = model.llmParams.model_dump()
+    params["max_prompt_size"] = model.max_prompt_size
+
+    return params
+
     

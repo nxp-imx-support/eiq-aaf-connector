@@ -14,7 +14,7 @@ class TestTextLlm:
     def setup_method(self):
         with patch('src.naf_connector.llm_engines.TextLlm.kinara_llm'):
             self.mock_llm = Mock()
-            self.text_llm = TextLlm(TEST_MODEL_NAME, "description")
+            self.text_llm = TextLlm(TEST_MODEL_NAME, "description", 2047)
             self.text_llm.llm = self.mock_llm
             self.text_llm.tokenizer = Mock()
             self.text_llm.tool_parser = None
@@ -324,7 +324,9 @@ class TestTextLlmIntegration:
     def setup_method(self):
         """Setup a real TextLlm instance for integration testing"""
         # Create a real TextLlm instance without mocking the core components
-        self.text_llm = TextLlm(TEST_MODEL_NAME, "Test model description")
+        self.text_llm = TextLlm(TEST_MODEL_NAME,
+                                "Test model description",
+                                max_prompt_size=2047)
 
     def test_initialization_properties(self):
         """Test that TextLlm initializes with correct properties"""

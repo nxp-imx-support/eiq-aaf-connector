@@ -33,6 +33,7 @@
             "description": "Qwen2.5 7B instance - Rotated",
             "type": "text",
             "tool_calling": "native",
+            "max_prompt_size": 2047,
             "enabled": false
         }
     ]
