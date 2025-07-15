@@ -1,8 +1,8 @@
 from abc import ABC, abstractmethod
-from config.model_config import *
 from ..models.models import *
 from .ToolParsers import ToolParserFactory, ToolParser
 from .Tokenizer import Tokenizer
+from ..config.ConfigManager import config_manager
 
 from ..kinara_wrapper import kinara_llm_wrapper as kinara_llm
 
@@ -16,10 +16,11 @@ class Llm(ABC):
                  llm_path: str = "",
                  tokenizer_path: str = ""):
 
+        server_config = config_manager.get_server_config()
         if llm_path == "":
-            llm_path = DEFAULT_CONFIG_PATH.format(model_name)
+            llm_path = server_config.model_config_path.format(model_name)
         if tokenizer_path == "":
-            tokenizer_path = DEFAULT_TOKENIZER_PATH.format(model_name)
+            tokenizer_path = server_config.model_tokenizer_path.format(model_name)
 
         self.llm = kinara_llm.ApiInterface(llm_path)
         self.tokenizer = Tokenizer(tokenizer_path, True)

@@ -1,6 +1,6 @@
 import pytest
 from unittest.mock import Mock, patch
-import json
+import logging
 
 from src.naf_connector.llm_engines.ToolParsers import ToolParser, NonNativeParser, NativeToolParser, ToolParserFactory
 from src.naf_connector.models.models import ChatMessage, ChatRequest
@@ -48,8 +48,7 @@ class TestNonNativeParser:
         assert result == request
     
     @patch('src.naf_connector.llm_engines.ToolParsers.ChatMessage')
-    @patch('builtins.print')
-    def test_parse_response_valid_json(self, mock_print, mock_chat_message):
+    def test_parse_response_valid_json(self, mock_chat_message):
         """Test parsing valid JSON tool call response"""
         mock_instance = Mock()
         mock_chat_message.return_value = mock_instance
@@ -67,23 +66,23 @@ class TestNonNativeParser:
         assert result == mock_instance
     
     @patch('src.naf_connector.llm_engines.ToolParsers.ChatMessage')
-    @patch('builtins.print')
-    def test_parse_response_invalid_json(self, mock_print, mock_chat_message):
+    def test_parse_response_invalid_json(self, mock_chat_message, caplog):
         """Test parsing invalid JSON falls back to chat response"""
         mock_instance = Mock()
         mock_chat_message.return_value = mock_instance
         
         response = "This is not JSON"
+
+        caplog.set_level(logging.DEBUG)
         
         result = self.parser.parse_response(response)
         
         mock_chat_message.assert_called_once_with(role="assistant", content=response)
         assert result == mock_instance
-        assert mock_print.call_count >= 2  # Error message and debug output
+        assert "Didn't find tool call. Falling back to chat response" in caplog.text
     
     @patch('src.naf_connector.llm_engines.ToolParsers.ChatMessage')
-    @patch('builtins.print')
-    def test_parse_response_json_with_backslashes(self, mock_print, mock_chat_message):
+    def test_parse_response_json_with_backslashes(self, mock_chat_message):
         """Test parsing JSON with backslashes"""
         mock_instance = Mock()
         mock_chat_message.return_value = mock_instance
@@ -207,19 +206,17 @@ class TestToolParserFactory:
         parser = self.factory.create(None)
         assert parser is None
     
-    @patch('builtins.print')
     @patch('src.naf_connector.llm_engines.ToolParsers.NonNativeParser.__init__')
-    def test_create_with_exception(self, mock_init, mock_print):
+    def test_create_with_exception(self, mock_init, caplog):
         """Test factory handles exceptions during creation"""
         mock_init.side_effect = Exception("Test exception")
         
         parser = self.factory.create("non-native")
         
         assert parser is None
-        mock_print.assert_called_once()
-        print_call_args = mock_print.call_args[0][0]
-        assert "Error instantiating ToolParser" in print_call_args
-        assert "Test exception" in print_call_args
+        caplog.set_level(logging.DEBUG)
+        assert "Error instantiating ToolParser" in caplog.text
+        assert "Test exception" in caplog.text
 
 
 class TestToolParserAbstractBase:
@@ -258,20 +255,21 @@ class TestToolParserAbstractBase:
         assert result == mock_instance
     
     @patch('src.naf_connector.llm_engines.ToolParsers.ChatMessage')
-    @patch('builtins.print')
-    def test_base_parse_response_invalid_json(self, mock_print, mock_chat_message):
+    def test_base_parse_response_invalid_json(self, mock_chat_message, caplog):
         """Test base class parse_response with invalid JSON"""
         parser = NonNativeParser()
         mock_instance = Mock()
         mock_chat_message.return_value = mock_instance
         
         response = "Invalid JSON response"
+
+        caplog.set_level(logging.DEBUG)
         
         result = ToolParser.parse_response(parser, response)
         
         mock_chat_message.assert_called_once_with(role="assistant", content=response)
         assert result == mock_instance
-        mock_print.assert_called()
+        assert len(caplog.records) == 3
 
 
 class TestEdgeCases:

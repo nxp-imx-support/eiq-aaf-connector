@@ -16,8 +16,14 @@ from tests.common import *
 class TestModelManagerLoadModel:
     
     def setup_method(self):
-        self.model_manager = ModelManager(server_config_path="tests/model_manager/dummy_server_config.json")
-        self.model_manager.llmFactory = Mock()
+        # Mock config_manager.get_server_config() to return empty list for available models
+        with patch('src.naf_connector.model_manager.ModelManager.config_manager') as mock_config_manager:
+            mock_config_manager.get_server_config.return_value = ServerConfig(model_config_path="",
+                                                                              model_tokenizer_path="",
+                                                                              log_level= "",
+                                                                              available_models=[])
+            self.model_manager = ModelManager()
+            self.model_manager.llmFactory = Mock()
     
     def test_load_model_success_without_background_tasks(self):
         """Test successful model loading without background tasks"""
@@ -174,7 +180,7 @@ class TestModelManagerLoadModel:
         params = call_args[0][1]
         assert params["model_name"] == "param_test_model"
         assert params["model_description"] == "Parameter test"
-        assert params["tool_calling"] is "non-native"
+        assert params["tool_calling"] == "non-native"
         assert params["llm_path"] == "/custom/llm/path"
         assert params["tokenizer_path"] == "/custom/tokenizer/path"
         assert params["max_prompt_size"] == 8888
@@ -198,3 +204,183 @@ class TestModelManagerLoadModel:
         
         mock_llm.load_model.assert_called_once()
         assert result == MMOpStatus.SUCCESS
+
+class TestModelManagerInitialization:
+    """Test ModelManager initialization with different configurations"""
+    
+    @staticmethod
+    def create_mock_server_config(available_models=None, log_level="INFO"):
+        """Helper function to create mock ServerConfig"""
+        if available_models is None:
+            available_models = []
+        
+        return ServerConfig(
+            model_config_path="",
+            model_tokenizer_path="",
+            log_level=log_level,
+            available_models=available_models
+        )
+
+    @patch('src.naf_connector.model_manager.ModelManager.config_manager')
+    def test_init_with_no_models(self, mock_config_manager):
+        """Test initialization when no models are configured"""
+        mock_config_manager.get_server_config.return_value = self.create_mock_server_config([])
+        
+        model_manager = ModelManager()
+        
+        assert len(model_manager.models) == 0
+        mock_config_manager.get_server_config.assert_called_once()
+    
+    @patch('src.naf_connector.model_manager.ModelManager.config_manager')
+    def test_init_with_disabled_models(self, mock_config_manager):
+        """Test initialization with disabled models (should not load)"""
+        disabled_model = LlmConfig(
+            name="disabled_model",
+            description="Disabled model",
+            type="text",
+            enabled=False,  # Model is disabled
+            tool_calling="",
+            llm_path="/path/to/llm",
+            tokenizer_path="/path/to/tokenizer"
+        )
+        mock_config_manager.get_server_config.return_value = self.create_mock_server_config([disabled_model])
+        
+        model_manager = ModelManager()
+        
+        assert len(model_manager.models) == 0
+    
+    @patch('src.naf_connector.model_manager.ModelManager.config_manager')
+    @patch('src.naf_connector.model_manager.ModelManager.LlmFactory')
+    def test_init_with_enabled_models(self, mock_llm_factory_class, mock_config_manager):
+        """Test initialization with enabled models"""
+        enabled_model = LlmConfig(
+            name="enabled_model",
+            description="Enabled model",
+            type="text",
+            enabled=True,
+            tool_calling="",
+            llm_path="/path/to/llm",
+            tokenizer_path="/path/to/tokenizer"
+        )
+        mock_config_manager.get_server_config.return_value = self.create_mock_server_config([enabled_model])
+        
+        # Mock the factory instance and its create method
+        mock_factory_instance = Mock()
+        mock_llm = Mock()
+        mock_factory_instance.create.return_value = mock_llm
+        mock_llm_factory_class.return_value = mock_factory_instance
+        
+        model_manager = ModelManager()
+        
+        # Verify the model was loaded
+        assert len(model_manager.models) == 1
+        assert "enabled_model" in model_manager.models
+        mock_llm.load_model.assert_called_once()
+    
+    @patch('src.naf_connector.model_manager.ModelManager.config_manager')
+    @patch('src.naf_connector.model_manager.ModelManager.LlmFactory')
+    def test_init_with_failed_model_load(self, mock_llm_factory_class, mock_config_manager):
+        """Test initialization when model loading fails"""
+        model_config = LlmConfig(
+            name="failing_model",
+            description="Model that fails to load",
+            type="text",
+            enabled=True,
+            tool_calling="",
+            llm_path="/path/to/llm",
+            tokenizer_path="/path/to/tokenizer"
+        )
+        mock_config_manager.get_server_config.return_value = self.create_mock_server_config([model_config])
+        
+        # Mock factory to return None (simulating failure)
+        mock_factory_instance = Mock()
+        mock_factory_instance.create.return_value = None
+        mock_llm_factory_class.return_value = mock_factory_instance
+        
+        with patch('src.naf_connector.model_manager.ModelManager.logger') as mock_logger:
+            model_manager = ModelManager()
+            
+            # Verify error was logged
+            mock_logger.error.assert_called_with("Couldn't load model failing_model")
+            assert len(model_manager.models) == 0
+    
+    @patch('src.naf_connector.model_manager.ModelManager.config_manager')
+    @patch('src.naf_connector.model_manager.ModelManager.LlmFactory')
+    def test_init_with_mixed_enabled_disabled_models(self, mock_llm_factory_class, mock_config_manager):
+        """Test initialization with mix of enabled and disabled models"""
+        enabled_model = LlmConfig(
+            name="enabled_model",
+            description="Enabled model",
+            type="text",
+            enabled=True,
+            tool_calling="native",
+            llm_path="/path/to/enabled",
+            tokenizer_path="/path/to/tokenizer1"
+        )
+        disabled_model = LlmConfig(
+            name="disabled_model",
+            description="Disabled model",
+            type="text",
+            enabled=False,  # Disabled
+            tool_calling="",
+            llm_path="/path/to/disabled",
+            tokenizer_path="/path/to/tokenizer2"
+        )
+        mock_config_manager.get_server_config.return_value = self.create_mock_server_config([enabled_model, disabled_model])
+        
+        # Mock the factory instance and its create method
+        mock_factory_instance = Mock()
+        mock_llm = Mock()
+        mock_factory_instance.create.return_value = mock_llm
+        mock_llm_factory_class.return_value = mock_factory_instance
+        
+        model_manager = ModelManager()
+        
+        # Verify only enabled model was loaded
+        assert len(model_manager.models) == 1
+        assert "enabled_model" in model_manager.models
+        assert "disabled_model" not in model_manager.models
+        mock_factory_instance.create.assert_called_once()
+        mock_llm.load_model.assert_called_once()
+    
+    @patch('src.naf_connector.model_manager.ModelManager.config_manager')
+    @patch('src.naf_connector.model_manager.ModelManager.LlmFactory')
+    def test_init_with_some_failed_loads(self, mock_llm_factory_class, mock_config_manager):
+        """Test initialization when some models fail to load"""
+        model1 = LlmConfig(
+            name="successful_model",
+            description="Model that loads successfully",
+            type="text",
+            enabled=True,
+            tool_calling="",
+            llm_path="/path/to/successful",
+            tokenizer_path="/path/to/tokenizer1"
+        )
+        model2 = LlmConfig(
+            name="failing_model",
+            description="Model that fails to load",
+            type="text",
+            enabled=True,
+            tool_calling="",
+            llm_path="/path/to/failing",
+            tokenizer_path="/path/to/tokenizer2"
+        )
+        mock_config_manager.get_server_config.return_value = self.create_mock_server_config([model1, model2])
+        
+        # Mock factory to return success for first model, None for second
+        mock_factory_instance = Mock()
+        mock_successful_llm = Mock()
+        mock_factory_instance.create.side_effect = [mock_successful_llm, None]
+        mock_llm_factory_class.return_value = mock_factory_instance
+        
+        with patch('src.naf_connector.model_manager.ModelManager.logger') as mock_logger:
+            model_manager = ModelManager()
+            
+            # Verify only successful model was loaded
+            assert len(model_manager.models) == 1
+            assert "successful_model" in model_manager.models
+            assert "failing_model" not in model_manager.models
+            
+            # Verify error was logged for failing model
+            mock_logger.error.assert_called_with("Couldn't load model failing_model")
+            mock_successful_llm.load_model.assert_called_once()

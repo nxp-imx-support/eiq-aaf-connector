@@ -121,8 +121,7 @@ Load a new model or update existing model configuration.
 curl -X POST http://localhost:8000/v1/models \
   -H "Content-Type: application/json" \
   -d '{
-    "name": "qwen2_5-7b",
-    "model_path": "/models/qwen2_5-7b",
+    "name": "qwen2_5-7b-rotated",
     "tool_calling": "native"
   }'
 ```

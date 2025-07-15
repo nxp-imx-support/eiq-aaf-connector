@@ -5,10 +5,13 @@
 
 from ..kinara_wrapper import kinara_llm_wrapper as kinara_llm
 from .Llm import Llm
-from config.model_config import *
 from typing import override
 from ..models.models import *
 import time
+
+from ..config.LoggerConfig import get_logger
+
+logger = get_logger(__name__)
 
 class TextLlm(Llm):
     
@@ -76,7 +79,7 @@ class TextLlm(Llm):
         Yields:
             str: Decoded token strings as they are generated
         """
-        print("Prompt len:", len(token_ids))
+        logger.debug("Prompt len: %d", len(token_ids))
         self.llm.api_generate_stream(token_ids)
         response = ""
         first_token = True
@@ -86,8 +89,8 @@ class TextLlm(Llm):
             if status == kinara_llm.GenerateStatus.Generating:
                 token = self.llm.api_get_generated_token_ids()
                 if token:
-                    # print(token, end=" ", flush=True)
-                    print(self.tokenizer.decode(token), end="", flush=True)
+                    # logger.debug(token, end=" ", flush=True)
+                    logger.debug("Decoded Token: " + self.tokenizer.decode(token))
                     response = self.tokenizer.decode(token)
                     stats = self.llm.get_performance_statistics()
                     if first_token is True:
@@ -96,13 +99,13 @@ class TextLlm(Llm):
                     yield response
                 time.sleep(0.01)  # Small delay to avoid busy waiting
             elif status == kinara_llm.GenerateStatus.Stopped:
-                print("\nGeneration completed")
+                logger.info("\nGeneration completed")
                 break
             elif status == kinara_llm.GenerateStatus.Error:
-                print("\nError during generation")
+                logger.error("\nError during generation")
                 break
             elif status == kinara_llm.GenerateStatus.Abort:
-                print("\nGeneration aborted")
+                logger.warning("\nGeneration aborted")
                 break
 
     @override
@@ -145,7 +148,7 @@ class TextLlm(Llm):
                 raise ValueError("Prompt cannot fit in context window")
 
         if truncated:
-            print("WARN: Prompt truncated to fit context window")
+            logger.warning("Prompt truncated to fit context window")
         response = "".join(self.response_generator(token_ids))
 
         return self.post_parse_request(response)

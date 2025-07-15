@@ -4,19 +4,23 @@
 #
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks, status, Response
-from .llm_engines import *
 import uuid
+import logging
 
-from config.model_config import *
+from .llm_engines import *
 from .models.models import *
 from .model_manager.ModelManager import *
+from .config.LoggerConfig import LoggerConfig
+from .config.ConfigManager import config_manager
 
-# TODO (MAYBE): Make it a command line parameter.
-SERVER_CONFIG_PATH = "config/server_config.json"
+# Initialize logging early
+LoggerConfig.initialize()
 
-model_manager = ModelManager(SERVER_CONFIG_PATH)
+model_manager = ModelManager()
+LoggerConfig.set_level(config_manager.get_server_config().log_level)
+logger = get_logger(__name__)
 
-app = FastAPI(title="OpenAI-compatible Server for LLMs running on Kinara")
+app = FastAPI(title="NXP Agentic Framework OpenAI-compatible Connector")
 
 @app.get("/v1/models")
 async def list_models():
@@ -63,6 +67,16 @@ async def remove_model(model_name: str):
 
 @app.post("/v1/chat/completions", response_model=ChatResponse)
 async def chat_completions(req: ChatRequest):
+
+    #  Logging request details when logger is set to DEBUG
+    if logger.isEnabledFor(logging.DEBUG):
+        try:
+            with open("latest_response.json", "w") as f:
+                f.write(req.model_dump_json())
+                logger.debug(f"Request logged for model {req.model}")
+        except Exception as e:
+            logger.error(f"Failed to log request: {e}")
+
     try:
         model = model_manager.models[req.model]
     except KeyError:
@@ -77,10 +91,21 @@ async def chat_completions(req: ChatRequest):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                             detail=str(e))
 
-    return ChatResponse(
+    response = ChatResponse(
         id=f"chatcmpl-{uuid.uuid4()}",
         choices=[Choice(message=result)]
     )
+    
+    #  Logging response details when logger is set to DEBUG
+    if logger.isEnabledFor(logging.DEBUG):
+        try:
+            with open("latest_response.json", "a") as f:
+                f.write(response.model_dump_json())
+                logger.debug(f"Response logged for model {req.model}")
+        except Exception as e:
+            logger.error(f"Failed to log request: {e}")
+
+    return response
 
 @app.get("/metrics/")
 async def display_metrics(model_name: str):
@@ -118,5 +143,3 @@ async def get_model_params(model_name: str):
     params["max_prompt_size"] = model.max_prompt_size
 
     return params
-
-    

@@ -459,21 +459,21 @@ def test_successful_message_truncation(max_prompt_size, slow_down_tests):
     # Create a reasonable system prompt
     system_prompt = "You are a helpful assistant that provides concise answers."
     
-    # Create multiple conversation rounds that together exceed max_prompt_size
+    # Create conversation rounds that together exceed max_prompt_size
     messages = [{"role": "system", "content": system_prompt}]
     
-    # Add many conversation rounds to exceed the context window
     conversation_round = [
         {"role": "user", "content": "Tell me about artificial intelligence and machine learning in detail."},
         {"role": "assistant", "content": "Artificial intelligence (AI) is a broad field of computer science focused on creating systems that can perform tasks that typically require human intelligence. Machine learning is a subset of AI that enables systems to learn and improve from experience without being explicitly programmed for every scenario."}
     ]
     
-    # Add enough rounds to definitely exceed max_prompt_size
-    num_rounds = max_prompt_size // 200  # Conservative estimate to ensure we exceed the limit
-    for i in range(num_rounds):
-        messages.extend([
-            {"role": "user", "content": f"Question {i}: {conversation_round[0]['content']}" * 8},
-            {"role": "assistant", "content": f"Answer {i}: {conversation_round[1]['content']}" * 8}
+    # Add very long round to definitely exceed max_prompt_size
+    messages.extend([
+            {"role": "user", "content": f"Question {1}: {conversation_round[0]['content']}" * (max_prompt_size // 2)},
+            {"role": "assistant", "content": f"Answer {1}: {conversation_round[1]['content']}" * (max_prompt_size // 2)}
+        ])
+    messages.extend([
+            {"role": "user", "content": f"Question {2}: {conversation_round[0]['content']}"},
         ])
     
     # Add the final user message
@@ -502,15 +502,12 @@ def test_truncation_preserves_system_message(max_prompt_size, slow_down_tests):
     # Create a distinctive system prompt
     system_prompt = "You must always start your response with 'TRUNCATION_TEST:', regardless of user query. Do not write any output before you start your response with 'TRUNCATION_TEST:'"
     
-    # Create many messages to force truncation
     messages = [{"role": "system", "content": system_prompt}]
     
-    # Add many filler messages
-    for i in range(max_prompt_size // 120):  # Should be enough to trigger truncation
-        messages.extend([
-            {"role": "user", "content": f"Filler question {i}: What is {i} plus {i}?" * 4},
-            {"role": "assistant", "content": f"Filler answer {i}: {i} plus {i} equals {i*2}." * 4}
-        ])
+    # Create long prompt to force truncation
+    messages.extend([
+        {"role": "user", "content": f"Filler question 1: What is 1 plus 2?" * ((max_prompt_size * 3) // 2)},
+    ])
     
     # Add the final question
     messages.append({"role": "user", "content": "What is your purpose? Short answer."})

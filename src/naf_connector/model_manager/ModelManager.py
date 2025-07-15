@@ -3,6 +3,10 @@ from ..llm_engines import *
 from ..models.models import *
 from enum import Enum
 from fastapi import BackgroundTasks
+from ..config.LoggerConfig import get_logger
+from ..config.ConfigManager import config_manager
+
+logger = get_logger(__name__)
 
 class MMOpStatus(Enum):
     SUCCESS              = 1
@@ -14,16 +18,12 @@ class MMOpStatus(Enum):
 
 class ModelManager:
     
-    def __init__(self, server_config_path: str):
+    def __init__(self):
         self._models: dict[str, Llm] = {}
         self.llmFactory = LlmFactory()
-
-        server_config = self.__load_server_config(server_config_path)
-        if server_config:
-            self.initialize_models(server_config.available_models)
-        else:
-            print("Error initializing server. Stopping.")
-            exit()
+        
+        available_models = config_manager.get_server_config().available_models
+        self.initialize_models(available_models)
 
     def __load_server_config(self, path: str) -> Optional[ServerConfig]:
         try:
@@ -32,16 +32,16 @@ class ModelManager:
                 server_config = ServerConfig.model_validate_json(json_data)
                 return server_config
         except FileNotFoundError:
-            print(f"ERROR: File not found at {path}")
+            logger.error(f"ERROR: File not found at {path}")
         except ValidationError as e:
-            print(e)
+            logger.error(e)
     
     def initialize_models(self, available_models: list[LlmConfig]):
         for model_config in available_models:
             if model_config.enabled:
                 ret = self.__load_model(model_config)
                 if ret != MMOpStatus.SUCCESS:
-                    print(f"Couldn't load model {model_config.name}")
+                    logger.error(f"Couldn't load model {model_config.name}")
 
     def update_model(self,
                      model_config: LlmConfig,

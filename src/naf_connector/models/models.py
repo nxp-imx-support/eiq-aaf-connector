@@ -46,9 +46,13 @@ class LlmConfig(BaseModel):
     llm_path: str = ""
     tokenizer_path: str = ""
 
+    # Currently can't obtain this from kinara-llm. Default value is the one for the Qwen2.5 model.
     max_prompt_size: int = 2047
 
 class ServerConfig(BaseModel):
+    model_config_path: str
+    model_tokenizer_path: str
+    log_level: str
     available_models: list[LlmConfig]
     
 class LLMParams(BaseModel):

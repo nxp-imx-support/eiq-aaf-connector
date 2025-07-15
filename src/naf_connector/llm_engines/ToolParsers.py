@@ -3,6 +3,9 @@ from typing import override
 from ..models.models import *
 import json
 import re
+from ..config.LoggerConfig import get_logger
+
+logger = get_logger(__name__)
 
 class ToolParser(ABC):
 
@@ -15,14 +18,11 @@ class ToolParser(ABC):
             tool_call = json.loads(response.replace("\\", ""))
             parsed_response = ChatMessage(role="assistant", content="", tool_calls = [{"function" : tool_call}])
         except ValueError as e:
-            print("Didn't find tool call. Falling back to chat response")
-            print(e)
+            logger.debug("Didn't find tool call. Falling back to chat response")
+            logger.debug(e)
             parsed_response = ChatMessage(role = "assistant", content = response)
 
-        #TODO: This is currently here for debugging, convert to logging before release
-        print('--------------------------------------------')
-        print(response)
-        print('--------------------------------------------')
+        logger.debug("Response after tool parser: " + response)
         
         return parsed_response
 
@@ -96,5 +96,5 @@ class ToolParserFactory:
         except KeyError:
             return None
         except Exception as e:
-            print(f"Error instantiating ToolParser for model with error {e}.")
+            logger.error(f"Error instantiating ToolParser for model with error {e}.")
             return None

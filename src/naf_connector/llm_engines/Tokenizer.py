@@ -4,17 +4,20 @@ from transformers import AutoTokenizer
 import os
 
 from ..models.models import ChatMessage, Tool
+from ..config.LoggerConfig import get_logger
+
+logger = get_logger(__name__)
 
 class Tokenizer():
     def __init__(self, tokenizer_path, use_chat_template) -> None:
-        print("\n[Tokenizer] __init__ called!")
+        logger.info("__init__ called!")
 
         if (os.path.exists(tokenizer_path)):
-            print("[Tokenizer] using tokenizer assets from", tokenizer_path)
+            logger.info("Using tokenizer assets from %s", tokenizer_path)
             self.tokenizer = AutoTokenizer.from_pretrained(tokenizer_path, trust_remote_code=True, add_prefix_space=True)
         else:
-            print("[Tokenizer] Error: Failed to access tokenizer path")
-            raise ValueError("[Tokenizer] Invalid Tokenizer Path : ", tokenizer_path)
+            logger.error("Failed to access tokenizer path")
+            raise ValueError(" Invalid Tokenizer Path : ", tokenizer_path)
         
         self.use_chat_template = use_chat_template
         self.token_cache = []
@@ -35,9 +38,9 @@ class Tokenizer():
             tools=[tool.model_dump() for tool in tools]
             )
         
-        print("[Tokenizer] Request with chat template: \n" + text)
+        logger.debug("Request with chat template: \n" + text)
 
-        ip_tokens = self.tokenizer([text], return_tensors="pt")
+        ip_tokens = self.tokenizer([text], return_tensors="np")
         
         # convert torch tensor to a list
         ip_ids = ip_tokens['input_ids'].squeeze().tolist()
@@ -64,7 +67,7 @@ class Tokenizer():
             text = ip_str
 
         # tokenize
-        ip_tokens = self.tokenizer([text], return_tensors="pt")
+        ip_tokens = self.tokenizer([text], return_tensors="np")
 
         # convert torch tensor to a list
         ip_ids = ip_tokens['input_ids'].squeeze().tolist()
