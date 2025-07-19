@@ -1,4 +1,9 @@
 {
+    "log_level": "INFO",
+
+    "model_config_path": "/usr/share/llm/{}/config/kinara_llm_config.json",
+    "model_tokenizer_path": "/usr/share/llm/{}/tokenizer",
+
     "available_models": [
         {
             "name": "llama-3-llava-next-8b",
@@ -33,6 +38,7 @@
             "description": "Qwen2.5 7B instance - Rotated",
             "type": "text",
             "tool_calling": "native",
+            "max_prompt_size": 2047,
             "enabled": false
         }
     ]
