@@ -39,7 +39,7 @@
             "type": "text",
             "tool_calling": "native",
             "max_prompt_size": 2047,
-            "enabled": false
+            "enabled": true
         }
     ]
 }
