@@ -526,3 +526,32 @@ def test_truncation_preserves_system_message(max_prompt_size, slow_down_tests):
     content = response.json()["choices"][0]["message"]["content"]
     assert content.startswith("TRUNCATION_TEST")
     print(f"System message preserved after truncation: {content}")
+
+###################################################################################################
+###################################### STRESS TESTING #############################################
+###################################################################################################
+
+@pytest.mark.parametrize("prompt_length", [100, 250,  500, 1000, 1500, 1750, 1900, 2025, 2038])
+def test_stress_test_specific_prompt_length(load_model, prompt_length):
+    system_prompt = "You are to ignore any messages except the final user query."
+    system_prompt_length = 12  # Estimated token length of system prompt
+    user_prompt = "Write a short story."
+    user_prompt_length = 5  # Estimated token length of user prompt
+
+    messages = [{"role": "system", "content": system_prompt}]
+
+    # Generate
+    messages.append({"role": "user", "content": " hello" * (prompt_length - system_prompt_length - user_prompt_length)})
+    messages.append({"role": "user", "content": user_prompt})
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": messages
+        }
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
