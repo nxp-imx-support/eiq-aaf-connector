@@ -9,7 +9,7 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from ..kinara_wrapper import kinara_llm_wrapper as kinara_llm
+from ..kinara_wrapper import kinara_llm
 from .Llm import Llm
 from typing import override
 from ..models.models import *

@@ -9,27 +9,16 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-# Multi-platform Universal Dockerfile for naf-connector
+# Multi-platform Universal Dockerfile for eiq-aaf-connector
 
-# This Dockerfile requires rt-sdk-ara2 to be in the root of the naf-connector by using these commands
-    # - git clone <naf-connector> .
-    # - git submodule init
-    # - git submodule update
-# This Dockerfile requires llama2-7b-specd or other supported model by Kinara to be in the file path "/usr/share/llm/"
-# This Dockerfile requires a flag for the used model (e.g. llama2-7b-specd) to be set to true in the config in file path "naf-connector/config/server_config.json"
-# This Dockerfile requires "kinara_llm_wrapper.so" to be built for the correct platform (arm/x86)
+# This Dockerfile requires "kinara_llm_wrapper.so" to be built for the correct platform (arm64)
 
 # Docker automatically provides these variables when using buildx with --platform:
-# - TARGETOS: OS from --platform (linux" from "linux/arm64")
+# - TARGETOS: OS from --platform ("linux" from "linux/arm64")
 # - TARGETARCH: Architecture from --platform ("arm64" from "linux/arm64")
 
-# Build commands (choose one):
-# docker buildx build --platform linux/amd64 -t naf-connector:amd64 --load .
-# docker buildx build --platform linux/arm64 -t naf-connector:arm64 --load .
-# docker build -t naf-connector:arm64 .
-
-# Run command (example with model llama2-7b-specd)
-# docker run -v /var/run/proxy.sock:/var/run/proxy.sock:ro -v /usr/share/llm/llama2-7b-specd:/usr/share/llm/llama2-7b-specd:ro naf-connector:arm64
+# Build command:
+# docker buildx build --platform linux/arm64 -t eiq-aaf-connector:arm64-1.0.0 --load .
 
 ARG TARGETOS=linux
 ARG TARGETARCH=arm64
@@ -40,7 +29,7 @@ ARG TARGETOS
 ARG TARGETARCH
 
 # Install uv package manager
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.7.8 /uv /uvx /bin/
 
 WORKDIR /app
 
@@ -48,16 +37,19 @@ WORKDIR /app
 COPY pyproject.toml uv.lock /app
 
 # Install dependencies
-RUN uv sync
+RUN uv sync --locked
 
-# Copy the files in the root of naf-connector (there has to be correct kinara_llm_wrapper.so file for correct architecture)
+# Copy the files in the root of eiq-aaf-connector (there has to be correct kinara_llm.so file for correct architecture)
 COPY . /app
 
 EXPOSE 8000
 
 LABEL architecture="${TARGETARCH}"
 LABEL os="${TARGETOS}"
-LABEL maintainer="naf-connector"
+LABEL org.opencontainers.image.title="eiq-aaf-connector"
+LABEL org.opencontainers.image.description="OpenAI Compatible server for LLMs running on i.MX devices with Ara2 NPU"
+LABEL org.opencontainers.image.authors="richard.gajdosik@nxp.com, octavian-tiberiu.sirbu@nxp.com"
+LABEL org.opencontainers.image.vendor="NXP Semiconductors"
 
 ENTRYPOINT [ "/bin/bash" ]
 

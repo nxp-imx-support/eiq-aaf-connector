@@ -8,7 +8,7 @@
     ],
     "licenseListVersion": "3.20"
   },
-  "name": "eiq-agents-connector-1.0",
+  "name": "eiq-aaf-connector-1.0",
   "dataLicense": "CC0-1.0",
   "hasExtractedLicensingInfos": [
     {
@@ -26,7 +26,7 @@
   "packages": [
     {
       "SPDXID": "SPDXRef-package-e7aafcad-84ff-4c10-af41-699d38e0ec7a",
-      "name": "eiq-agents-connector",
+      "name": "eiq-aaf-connector",
       "versionInfo": "1.0",
       "licenseConcluded": "(LicenseRef-4b2a0dc3-65c9-4748-a026-85e59cdf7f58)",
       "licenseDeclared": "(LicenseRef-4b2a0dc3-65c9-4748-a026-85e59cdf7f58)",

@@ -18,26 +18,22 @@ python3 -m pip install uv
 uv sync
 ```
 4. If you want a model loaded at startup, ensure the server is configured to load at least one model. In config/server_config.json, write "enabled": true for
-at least one model. For example, for qwen2_5-7b-float-int4:
+at least one model. For example, for qwen2_5-7b-rotated:
 ```json
 {
-    "name": "qwen2_5-7b-float-int4",
-    "description": "Qwen2.5 7B instance",
+    "name": "qwen2_5-7b-rotated",
+    "description": "Qwen2.5 7B instance - Rotated",
     "type": "text",
     "tool_calling": "native",
+    "max_prompt_size": 2047,
     "enabled": true
 }
 ```
 5. Start the server:
 ```bash
-uv run uvicorn src.naf_connector.main:app --host 0.0.0.0 --port 8000
+uv run uvicorn src.eiq_aaf_connector.main:app --host 0.0.0.0 --port 8000
 ```
 6. After server init, run the following command to check that the server is working:
 ```bash
-curl -H 'Content-Type: application/json' -d '{ "model":"qwen2_5-7b-float-int4","messages":[{"role":"user", "content":"Who are you?"}]}' -X POST 0.0.0.0:8000/v1/chat/completions
-```
-
-Or, alternatively, by using pytest to check the functionality:
-```bash
-uv run pytest [-s]
+curl -H 'Content-Type: application/json' -d '{ "model":"qwen2_5-7b-rotated","messages":[{"role":"user", "content":"Who are you?"}]}' -X POST 0.0.0.0:8000/v1/chat/completions
 ```

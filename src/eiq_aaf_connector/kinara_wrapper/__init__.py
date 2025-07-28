@@ -9,6 +9,6 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from . import kinara_llm_wrapper
+from . import kinara_llm
 
-__all__ = ["kinara_llm_wrapper"]
+__all__ = ["kinara_llm"]
