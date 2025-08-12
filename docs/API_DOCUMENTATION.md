@@ -188,7 +188,7 @@ Generate chat completions using a specified model (OpenAI-compatible endpoint).
 **Request Body Example:**
 ```json
 {
-  "model": "model-name",
+  "model": "qwen2_5-7b-rotated",
   "messages": [
     {
       "role": "system",
@@ -272,7 +272,7 @@ Generate chat completions using a specified model (OpenAI-compatible endpoint).
 curl -X POST http://localhost:8000/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "qwen2_5-7b",
+    "model": "qwen2_5-7b-rotated",
     "messages": [
       {"role": "user", "content": "What is the capital of France?"}
     ],

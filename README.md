@@ -8,6 +8,8 @@ The Kinara Runtime SDK and the Kinara LLM Edge Studio must be installed on the b
 *Note:* It is highly recommended to use ssh instead of the serial port when running the uv commands.
 
 ## Instructions
+
+### I. Setup
 1. Clone the repo on the board
 2. Install uv:
 ```bash
@@ -17,23 +19,76 @@ python3 -m pip install uv
 ```bash
 uv sync
 ```
-4. If you want a model loaded at startup, ensure the server is configured to load at least one model. In config/server_config.json, write "enabled": true for
-at least one model. For example, for qwen2_5-7b-rotated:
+
+### II. Configuration
+The server uses a JSON configuration file, server_config.json, to define running parameters and models to load.
+The description of the main configuration parameters is as follows:
+
+| Parameter | Type | Required | Default | Description | Example |
+|-----------|------|----------|---------|-------------|---------|
+| `log_level` | string | Yes | `"INFO"` | Controls server log verbosity | `"DEBUG"`, `"INFO"`, `"WARNING"`, `"ERROR"` |
+| `model_config_path` | string | Yes | - | Template path for model config files (use `{}` for model name) | `"/usr/share/llm/{}/config/kinara_llm_config.json"` |
+| `model_tokenizer_path` | string | Yes | - | Template path for model tokenizer files (use `{}` for model name) | `"/usr/share/llm/{}/tokenizer"` |
+| `available_models` | array | Yes | - | List of available language models | See Model Parameters below |
+
+Notes:
+1. To capture requests and responses to the /v1/chat/completions endpoint, use DEBUG as the log level. Then, when sending a completion request, the server will log the latest full request and response JSONs to the latest_response.json file in the root of the project. This can be used for analysis and to easily reproduce issues.
+2. Assuming the models are all kept in storage using the same folder structure, the model_config_path and model_tokenizer_path parameters can be used to provide the default template, allowing users to skip the values in the JSON config for each model.The model name will be used to fill in the {} placeholder in the paths.
+3. Currently, only one model is supported at a time. Future versions will support multiple concurrent models. Do not enable more than one model in the configuration. Multiple disabled models, for easy switching between them, are fine.
+
+The model configuration parameters are as follows:
+
+| Parameter | Type | Required | Default | Description | Valid Values | Example |
+|-----------|------|----------|---------|-------------|--------------|---------|
+| `name` | string | Yes | - | Unique model identifier | Alphanumeric, dots, hyphens, underscores | `"qwen2_5-7b"` |
+| `description` | string | Yes | - | Human-readable model description | Any non-empty string | `"Qwen2.5 7B instance"` |
+| `llm_path` | string | No | `""` | path to the llm config file. If missing, the template in model_config_path will be used. | `"valid_path"`, `""` | `"/usr/share/llm/qwen2_5-7b/config/kinara_llm_config.json"` |
+| `tokenizer_path` | string | No | `""` | path to the tokenizer files. If missing, the template in model_tokenizer_path will be used. | `"valid path"`, `""` | `"/usr/share/llm/qwen2_5-7b/tokenizer"` |
+| `type` | string | No | `"text"` | Model functionality type. Only text supported currently. | `"text"` | `"text"` |
+| `tool_calling` | string | No | "none" | Tool calling support level | `"native"`, `"non-native"`, `"none"` | `"native"` |
+| `max_prompt_size` | integer | No | `2047` | Maximum input prompt size in tokens | 1 - 1,000,000 | `2047` |
+| `enabled` | boolean | No | `false` | Whether model will be loaded on startup | `true`, `false` | `true` |
+
+Notes:
+1. The possible values for `tool_calling` have the following significance:
+   - `none`: No tool calling capabilities. Tools provided in requests will be ignored and no tool calls will be made.
+   - `non-native`: Basic prompt-based tool calling support. Useful for models which do not support native-tool calling.
+   - `native`: Use the native tool calling capabilities of the model by leveraging the model's specific tool calling mechanism and chat template. The model must support native tool calling, otherwise results are undefined.
+2. `max_prompt_size` limits the input prompt length and context window. It is model specific, so we don't recommend changing it un less you know the exact capabilities of the model. The default value is preconfigured for the Qwen2.5-7B model.
+3. Ensure `enabled` is set to `true` only for the model you want to use. Only one model can be active at a time.
+4. If no model has been set to enabled, the server will start, but won't be able to process completions as there are no active models.
+
+####  Example server_config.json
 ```json
 {
-    "name": "qwen2_5-7b-rotated",
-    "description": "Qwen2.5 7B instance - Rotated",
-    "type": "text",
-    "tool_calling": "native",
-    "max_prompt_size": 2047,
-    "enabled": true
+    "log_level": "INFO",
+    "model_config_path": "/usr/share/llm/{}/config/kinara_llm_config.json",
+    "model_tokenizer_path": "/usr/share/llm/{}/tokenizer",
+
+    "available_models": [
+        {
+            "name": "qwen2_5-7b",
+            "description": "Qwen2.5 7B instance",
+            "type": "text",
+            "tool_calling": "native",
+            "max_prompt_size": 2047,
+            "enabled": true
+        }
+    ]
 }
 ```
-5. Start the server:
+
+### III. Running the server
+
+1. Start the server:
 ```bash
 uv run uvicorn src.eiq_aaf_connector.main:app --host 0.0.0.0 --port 8000
 ```
-6. After server init, run the following command to check that the server is working:
+    You can customize the host and port addresses in the above command.
+
+2. After server init, run the following command to check that the server is working:
 ```bash
 curl -H 'Content-Type: application/json' -d '{ "model":"qwen2_5-7b-rotated","messages":[{"role":"user", "content":"Who are you?"}]}' -X POST 0.0.0.0:8000/v1/chat/completions
 ```
+
+3. You can navigate to the UI documentation at http://0.0.0.0:8000/docs to interact with the API endpoints and test different requests.
