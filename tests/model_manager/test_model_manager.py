@@ -7,9 +7,9 @@ from fastapi import BackgroundTasks
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
 
-from src.naf_connector.model_manager.ModelManager import ModelManager
-from src.naf_connector.models.models import LlmConfig
-from src.naf_connector.model_manager.ModelManager import MMOpStatus
+from src.eiq_aaf_connector.model_manager.ModelManager import ModelManager
+from src.eiq_aaf_connector.models.models import LlmConfig
+from src.eiq_aaf_connector.model_manager.ModelManager import MMOpStatus
 
 from tests.common import *
 
@@ -17,7 +17,7 @@ class TestModelManagerLoadModel:
     
     def setup_method(self):
         # Mock config_manager.get_server_config() to return empty list for available models
-        with patch('src.naf_connector.model_manager.ModelManager.config_manager') as mock_config_manager:
+        with patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager') as mock_config_manager:
             mock_config_manager.get_server_config.return_value = ServerConfig(model_config_path="",
                                                                               model_tokenizer_path="",
                                                                               log_level= "",
@@ -221,7 +221,7 @@ class TestModelManagerInitialization:
             available_models=available_models
         )
 
-    @patch('src.naf_connector.model_manager.ModelManager.config_manager')
+    @patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager')
     def test_init_with_no_models(self, mock_config_manager):
         """Test initialization when no models are configured"""
         mock_config_manager.get_server_config.return_value = self.create_mock_server_config([])
@@ -231,7 +231,7 @@ class TestModelManagerInitialization:
         assert len(model_manager.models) == 0
         mock_config_manager.get_server_config.assert_called_once()
     
-    @patch('src.naf_connector.model_manager.ModelManager.config_manager')
+    @patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager')
     def test_init_with_disabled_models(self, mock_config_manager):
         """Test initialization with disabled models (should not load)"""
         disabled_model = LlmConfig(
@@ -249,8 +249,8 @@ class TestModelManagerInitialization:
         
         assert len(model_manager.models) == 0
     
-    @patch('src.naf_connector.model_manager.ModelManager.config_manager')
-    @patch('src.naf_connector.model_manager.ModelManager.LlmFactory')
+    @patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager')
+    @patch('src.eiq_aaf_connector.model_manager.ModelManager.LlmFactory')
     def test_init_with_enabled_models(self, mock_llm_factory_class, mock_config_manager):
         """Test initialization with enabled models"""
         enabled_model = LlmConfig(
@@ -277,8 +277,8 @@ class TestModelManagerInitialization:
         assert "enabled_model" in model_manager.models
         mock_llm.load_model.assert_called_once()
     
-    @patch('src.naf_connector.model_manager.ModelManager.config_manager')
-    @patch('src.naf_connector.model_manager.ModelManager.LlmFactory')
+    @patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager')
+    @patch('src.eiq_aaf_connector.model_manager.ModelManager.LlmFactory')
     def test_init_with_failed_model_load(self, mock_llm_factory_class, mock_config_manager):
         """Test initialization when model loading fails"""
         model_config = LlmConfig(
@@ -297,15 +297,15 @@ class TestModelManagerInitialization:
         mock_factory_instance.create.return_value = None
         mock_llm_factory_class.return_value = mock_factory_instance
         
-        with patch('src.naf_connector.model_manager.ModelManager.logger') as mock_logger:
+        with patch('src.eiq_aaf_connector.model_manager.ModelManager.logger') as mock_logger:
             model_manager = ModelManager()
             
             # Verify error was logged
             mock_logger.error.assert_called_with("Couldn't load model failing_model")
             assert len(model_manager.models) == 0
     
-    @patch('src.naf_connector.model_manager.ModelManager.config_manager')
-    @patch('src.naf_connector.model_manager.ModelManager.LlmFactory')
+    @patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager')
+    @patch('src.eiq_aaf_connector.model_manager.ModelManager.LlmFactory')
     def test_init_with_mixed_enabled_disabled_models(self, mock_llm_factory_class, mock_config_manager):
         """Test initialization with mix of enabled and disabled models"""
         enabled_model = LlmConfig(
@@ -343,8 +343,8 @@ class TestModelManagerInitialization:
         mock_factory_instance.create.assert_called_once()
         mock_llm.load_model.assert_called_once()
     
-    @patch('src.naf_connector.model_manager.ModelManager.config_manager')
-    @patch('src.naf_connector.model_manager.ModelManager.LlmFactory')
+    @patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager')
+    @patch('src.eiq_aaf_connector.model_manager.ModelManager.LlmFactory')
     def test_init_with_some_failed_loads(self, mock_llm_factory_class, mock_config_manager):
         """Test initialization when some models fail to load"""
         model1 = LlmConfig(
@@ -373,7 +373,7 @@ class TestModelManagerInitialization:
         mock_factory_instance.create.side_effect = [mock_successful_llm, None]
         mock_llm_factory_class.return_value = mock_factory_instance
         
-        with patch('src.naf_connector.model_manager.ModelManager.logger') as mock_logger:
+        with patch('src.eiq_aaf_connector.model_manager.ModelManager.logger') as mock_logger:
             model_manager = ModelManager()
             
             # Verify only successful model was loaded

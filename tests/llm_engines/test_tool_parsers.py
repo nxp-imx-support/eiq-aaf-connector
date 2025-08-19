@@ -2,8 +2,8 @@ import pytest
 from unittest.mock import Mock, patch
 import logging
 
-from src.naf_connector.llm_engines.ToolParsers import ToolParser, NonNativeParser, NativeToolParser, ToolParserFactory
-from src.naf_connector.models.models import ChatMessage, ChatRequest
+from src.eiq_aaf_connector.llm_engines.ToolParsers import ToolParser, NonNativeParser, NativeToolParser, ToolParserFactory
+from src.eiq_aaf_connector.models.models import ChatMessage, ChatRequest
 
 from tests.common import *
 
@@ -47,7 +47,7 @@ class TestNonNativeParser:
         assert mock_message.content == original_content
         assert result == request
     
-    @patch('src.naf_connector.llm_engines.ToolParsers.ChatMessage')
+    @patch('src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage')
     def test_parse_response_valid_json(self, mock_chat_message):
         """Test parsing valid JSON tool call response"""
         mock_instance = Mock()
@@ -65,7 +65,7 @@ class TestNonNativeParser:
         )
         assert result == mock_instance
     
-    @patch('src.naf_connector.llm_engines.ToolParsers.ChatMessage')
+    @patch('src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage')
     def test_parse_response_invalid_json(self, mock_chat_message, caplog):
         """Test parsing invalid JSON falls back to chat response"""
         mock_instance = Mock()
@@ -81,7 +81,7 @@ class TestNonNativeParser:
         assert result == mock_instance
         assert "Didn't find tool call. Falling back to chat response" in caplog.text
     
-    @patch('src.naf_connector.llm_engines.ToolParsers.ChatMessage')
+    @patch('src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage')
     def test_parse_response_json_with_backslashes(self, mock_chat_message):
         """Test parsing JSON with backslashes"""
         mock_instance = Mock()
@@ -111,7 +111,7 @@ class TestNativeToolParser:
         result = self.parser.parse_request(request)
         assert result == request
     
-    @patch('src.naf_connector.llm_engines.ToolParsers.ToolParser.parse_response')
+    @patch('src.eiq_aaf_connector.llm_engines.ToolParsers.ToolParser.parse_response')
     def test_parse_response_with_tool_tags(self, mock_super_parse):
         """Test parsing response with tool call tags"""
         mock_result = Mock()
@@ -124,7 +124,7 @@ class TestNativeToolParser:
         mock_super_parse.assert_called_once_with('{"name": "test", "args": {}}')
         assert result == mock_result
     
-    @patch('src.naf_connector.llm_engines.ToolParsers.ToolParser.parse_response')
+    @patch('src.eiq_aaf_connector.llm_engines.ToolParsers.ToolParser.parse_response')
     def test_parse_response_without_tool_tags(self, mock_super_parse):
         """Test parsing response without tool call tags"""
         mock_result = Mock()
@@ -137,7 +137,7 @@ class TestNativeToolParser:
         mock_super_parse.assert_called_once_with(response)
         assert result == mock_result
     
-    @patch('src.naf_connector.llm_engines.ToolParsers.ToolParser.parse_response')
+    @patch('src.eiq_aaf_connector.llm_engines.ToolParsers.ToolParser.parse_response')
     def test_parse_response_multiline_tool_call(self, mock_super_parse):
         """Test parsing multiline tool call"""
         mock_result = Mock()
@@ -206,7 +206,7 @@ class TestToolParserFactory:
         parser = self.factory.create(None)
         assert parser is None
     
-    @patch('src.naf_connector.llm_engines.ToolParsers.NonNativeParser.__init__')
+    @patch('src.eiq_aaf_connector.llm_engines.ToolParsers.NonNativeParser.__init__')
     def test_create_with_exception(self, mock_init, caplog):
         """Test factory handles exceptions during creation"""
         mock_init.side_effect = Exception("Test exception")
@@ -232,7 +232,7 @@ class TestToolParserAbstractBase:
         assert hasattr(ToolParser, 'parse_request')
         assert getattr(ToolParser.parse_request, '__isabstractmethod__', False)
     
-    @patch('src.naf_connector.llm_engines.ToolParsers.ChatMessage')
+    @patch('src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage')
     @patch('builtins.print')
     def test_base_parse_response_valid_json(self, mock_print, mock_chat_message):
         """Test base class parse_response with valid JSON"""
@@ -254,7 +254,7 @@ class TestToolParserAbstractBase:
         )
         assert result == mock_instance
     
-    @patch('src.naf_connector.llm_engines.ToolParsers.ChatMessage')
+    @patch('src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage')
     def test_base_parse_response_invalid_json(self, mock_chat_message, caplog):
         """Test base class parse_response with invalid JSON"""
         parser = NonNativeParser()
@@ -284,7 +284,7 @@ class TestEdgeCases:
         assert "tool:" in addon
         assert "status" in addon
     
-    @patch('src.naf_connector.llm_engines.ToolParsers.ChatMessage')
+    @patch('src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage')
     @patch('builtins.print')
     def test_parse_response_empty_string(self, mock_print, mock_chat_message):
         """Test parsing empty string response"""
@@ -297,7 +297,7 @@ class TestEdgeCases:
         mock_chat_message.assert_called_once_with(role="assistant", content="")
         assert result == mock_instance
     
-    @patch('src.naf_connector.llm_engines.ToolParsers.ChatMessage')
+    @patch('src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage')
     @patch('builtins.print')
     def test_parse_response_malformed_json(self, mock_print, mock_chat_message):
         """Test parsing malformed JSON"""
@@ -316,7 +316,7 @@ class TestEdgeCases:
         """Test native parser with missing closing tag"""
         parser = NativeToolParser()
         
-        with patch('src.naf_connector.llm_engines.ToolParsers.ToolParser.parse_response') as mock_super:
+        with patch('src.eiq_aaf_connector.llm_engines.ToolParsers.ToolParser.parse_response') as mock_super:
             mock_super.return_value = Mock()
             response = 'Text <tool_call>{"name": "test"} no closing tag'
             
@@ -329,7 +329,7 @@ class TestEdgeCases:
         """Test native parser with multiple tool call tags (should match first)"""
         parser = NativeToolParser()
         
-        with patch('src.naf_connector.llm_engines.ToolParsers.ToolParser.parse_response') as mock_super:
+        with patch('src.eiq_aaf_connector.llm_engines.ToolParsers.ToolParser.parse_response') as mock_super:
             mock_super.return_value = Mock()
             response = '<tool_call>{"name": "first"}</tool_call> text <tool_call>{"name": "second"}</tool_call>'
             

@@ -3,16 +3,16 @@ import sys
 import os
 from unittest.mock import Mock, patch, MagicMock
 
-from src.naf_connector.llm_engines.TextLlm import TextLlm
-from src.naf_connector.models.models import ChatRequest, ChatMessage, Tool, Function
-import src.naf_connector.kinara_wrapper.kinara_llm_wrapper as kinara_llm
+from src.eiq_aaf_connector.llm_engines.TextLlm import TextLlm
+from src.eiq_aaf_connector.models.models import ChatRequest, ChatMessage, Tool, Function
+import src.eiq_aaf_connector.kinara_wrapper.kinara_llm_wrapper as kinara_llm
 from tests.common import *
 
 
 class TestTextLlm:
     
     def setup_method(self):
-        with patch('src.naf_connector.llm_engines.TextLlm.kinara_llm'):
+        with patch('src.eiq_aaf_connector.llm_engines.TextLlm.kinara_llm'):
             self.mock_llm = Mock()
             self.text_llm = TextLlm(TEST_MODEL_NAME, "description", 2047)
             self.text_llm.llm = self.mock_llm

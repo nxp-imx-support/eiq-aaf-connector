@@ -1,7 +1,7 @@
-from src.naf_connector.models.models import *
+from src.eiq_aaf_connector.models.models import *
 
 TEST_CONFIG_FILE        = "config/server_config.json"
-TEST_MODEL_NAME         = "qwen2_5-7b-float-int4"
+TEST_MODEL_NAME         = "qwen2_5-7b"
 TEST_TOOL_CALLING_MODES = ["non-native", "native"]
 
 TEST_TOKENIZER_PATH = "/usr/share/llm/{}/tokenizer".format(TEST_MODEL_NAME)

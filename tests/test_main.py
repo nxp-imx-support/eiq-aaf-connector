@@ -1,5 +1,5 @@
-from src.naf_connector.main import app
-from src.naf_connector.models.models import LlmConfig
+from src.eiq_aaf_connector.main import app
+from src.eiq_aaf_connector.models.models import LlmConfig
 from .common import *
 
 from fastapi.testclient import TestClient

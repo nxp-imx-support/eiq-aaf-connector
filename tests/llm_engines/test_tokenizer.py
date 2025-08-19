@@ -1,6 +1,6 @@
 import pytest
 
-from src.naf_connector.llm_engines.Tokenizer import Tokenizer
+from src.eiq_aaf_connector.llm_engines.Tokenizer import Tokenizer
 
 from tests.common import *
 
