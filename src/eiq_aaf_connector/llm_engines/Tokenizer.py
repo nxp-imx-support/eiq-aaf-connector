@@ -39,13 +39,13 @@ class Tokenizer():
     def set_system_prompt(self, sys_prompt: str): 
         self.messages[0] = {"role": "system", "content": sys_prompt}
 
-    def encode_chat(self, messages: list[ChatMessage], tools: list[Tool] = []) -> list[int]:
+    def encode_chat(self, messages: list[ChatMessage], tools: list[Tool] | None = []) -> list[int]:
 
         text = self.tokenizer.apply_chat_template(
-            [message.model_dump() for message in messages],
+            [message.model_dump(exclude_none=True) for message in messages],
             tokenize=False,
             add_generation_prompt=True,
-            tools=[tool.model_dump() for tool in tools]
+            tools=[tool.model_dump() for tool in tools] if tools else None
             )
         
         logger.debug("Request with chat template: \n" + text)

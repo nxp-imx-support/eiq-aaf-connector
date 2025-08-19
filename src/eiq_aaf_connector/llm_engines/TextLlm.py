@@ -126,9 +126,6 @@ class TextLlm(Llm):
             ChatMessage: The parsed response message from the model
         """
         request = self.pre_parse_request(request)
-        
-        if not request.tools:
-            request.tools = []
 
         token_ids = self.tokenizer.encode_chat(messages = request.messages,
                                                tools = request.tools)
