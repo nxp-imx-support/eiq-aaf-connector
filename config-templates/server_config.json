@@ -27,15 +27,8 @@
             "enabled": false
         },
         {
-            "name": "qwen2_5-7b-float-int4",
+            "name": "qwen2_5-7b",
             "description": "Qwen2.5 7B instance",
-            "type": "text",
-            "tool_calling": "native",
-            "enabled": false
-        },
-        {
-            "name": "qwen2_5-7b-rotated",
-            "description": "Qwen2.5 7B instance - Rotated",
             "type": "text",
             "tool_calling": "native",
             "max_prompt_size": 2047,

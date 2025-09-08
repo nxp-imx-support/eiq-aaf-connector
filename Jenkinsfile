@@ -13,11 +13,6 @@ pipeline {
     }
 
     stages {
-        stage('Checkout') {
-            steps {
-                checkout scm
-            }
-        }
 
         stage('Build Container') {
             steps {
@@ -56,6 +51,7 @@ pipeline {
                rm ${SUBPROJECT}_${ARCH}_${VERSION}_${BUILD_NUMBER}.tar.gz
                ssh ${TARGET_USER}@${TARGET_IP} "rm ${APP_DIR}/docker-images/*"
                ssh ${TARGET_USER}@${TARGET_IP} "BUILD_NUMBER=${BUILD_NUMBER} docker compose -f ${APP_DIR}/composer-files/docker-compose-board-test-${COMPONENT}.yaml --project-directory ${APP_DIR} down -v --remove-orphans && docker network prune -f && docker rmi ${SUBPROJECT}:${ARCH}-${VERSION}"
+               ssh ${TARGET_USER}@${TARGET_IP} "docker stop \$(docker ps -a -q) || true && docker system prune -a -f || true"
             '''
             junit "logs/pytest_report_${BUILD_NUMBER}.xml"
         }

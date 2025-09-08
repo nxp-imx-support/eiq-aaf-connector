@@ -19,7 +19,6 @@ services:
     ports:
       - 8621:8621
     volumes:
-      - /root/eiq-aaf/docker-volumes/connector/config:/app/config/
       - /root/eiq-aaf/docker-volumes/connector/logs:/app/logs/
       - /usr/share/llm/:/usr/share/llm/
       - /usr/lib/libaraclient_aarch64.so:/usr/lib/libaraclient_aarch64.so:ro
