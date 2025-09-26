@@ -7,6 +7,7 @@ from fastapi import status
 import pytest
 
 import time
+import json
 
 client = TestClient(app)
 
@@ -555,3 +556,222 @@ def test_stress_test_specific_prompt_length(load_model, prompt_length):
     assert response.json()["id"]
     content = response.json()["choices"][0]["message"]["content"]
     assert len(content) > 0
+###################################################################################################
+###################################### TOKEN STREAMING ############################################
+###################################################################################################
+
+def test_streaming_response_basic(load_model):
+    """Test basic streaming functionality with a simple prompt."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": "Count from 1 to 5."}],
+            "stream": True
+        }
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "text/event-stream" in response.headers["content-type"]
+
+    # Parse SSE streaming response
+    chunks = []
+    content_parts = []
+
+    # SSE format: events are separated by double newlines
+    events = response.text.strip().split('\n\n')
+
+    for event in events:
+        for line in event.split('\n'):
+            if line.startswith('data: '):
+                chunk_data = line[6:]  # Remove 'data: ' prefix
+                if chunk_data.strip():  # Skip empty chunks
+                    try:
+                        chunk = json.loads(chunk_data)
+                        chunks.append(chunk)
+                    
+                        # Extract content from delta
+                        if (chunk.get("choices") and 
+                            len(chunk["choices"]) > 0 and 
+                            "delta" in chunk["choices"][0] and
+                            "content" in chunk["choices"][0]["delta"]):
+                            content_parts.append(chunk["choices"][0]["delta"]["content"])
+                    except json.JSONDecodeError:
+                        assert False  # Skip malformed chunks
+
+    # Verify we received multiple chunks
+    assert len(chunks) > 1, "Should receive multiple streaming chunks"
+
+    # Verify chunk structure
+    first_chunk = chunks[0]
+    assert first_chunk["object"] == "chat.completion.chunk"
+    assert "id" in first_chunk
+    assert first_chunk["model"] == TEST_MODEL_NAME
+    assert "choices" in first_chunk
+    assert len(first_chunk["choices"]) > 0
+
+    # Verify first chunk has role in delta
+    assert "role" in first_chunk["choices"][0]["delta"]
+    assert first_chunk["choices"][0]["delta"]["role"] == "assistant"
+
+    # Verify final chunk has finish_reason
+    final_chunk = chunks[-1]
+    assert final_chunk["choices"][0]["finish_reason"] == "stop"
+    assert final_chunk["choices"][0]["delta"] == {}  # Empty delta for final chunk
+
+    # Verify we got actual content
+    full_content = "".join(content_parts)
+    assert len(full_content) > 0
+    print(f"Streaming response: {full_content}")
+
+def test_streaming_response_with_system_prompt(load_model):
+    """Test streaming with system prompt to ensure proper message handling."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [
+                {"role": "system", "content": "You must always start your response with 'STREAM_TEST:' followed by your answer."},
+                {"role": "user", "content": "What is 2+2?"}
+            ],
+            "stream": True
+        }
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "text/event-stream" in response.headers["content-type"]
+
+    # Parse SSE streaming response and collect content
+    content_parts = []
+    chunk_count = 0
+    has_finish_chunk = False
+    stream_id = None
+
+    # Split by double newlines for SSE events
+    events = response.text.strip().split('\n\n')
+
+    for event in events:
+        for line in event.split('\n'):
+            if line.startswith('data: '):
+                chunk_data = line[6:]
+                if chunk_data.strip():
+                    try:
+                        chunk = json.loads(chunk_data)
+                        chunk_count += 1
+                    
+                        # Capture stream ID from first chunk
+                        if stream_id is None:
+                            stream_id = chunk["id"]
+                        else:
+                            # Verify all chunks have the same stream ID
+                            assert chunk["id"] == stream_id, "All chunks should have the same stream ID"
+                    
+                        # Check for finish reason
+                        if (chunk.get("choices") and 
+                            len(chunk["choices"]) > 0 and 
+                            chunk["choices"][0].get("finish_reason") == "stop"):
+                            has_finish_chunk = True
+                    
+                        # Extract content
+                        if (chunk.get("choices") and 
+                            len(chunk["choices"]) > 0 and 
+                            "delta" in chunk["choices"][0] and
+                            "content" in chunk["choices"][0]["delta"]):
+                            content_parts.append(chunk["choices"][0]["delta"]["content"])
+                        
+                    except json.JSONDecodeError:
+                        assert False
+
+    # Verify streaming worked properly
+    assert chunk_count > 1, "Should receive multiple chunks"
+    assert has_finish_chunk, "Should receive final chunk with finish_reason"
+    assert stream_id is not None, "Should have a stream ID"
+    assert stream_id.startswith("chatcmpl-"), "Stream ID should have correct prefix"
+
+    # Verify system prompt was respected
+    full_content = "".join(content_parts)
+    assert full_content.startswith("STREAM_TEST"), f"Response should start with 'STREAM_TEST:', got: {full_content[:50]}"
+    assert "4" in full_content, "Response should contain the answer to 2+2"
+
+def test_streaming_vs_non_streaming_consistency(load_model):
+    """Test that streaming and non-streaming responses are consistent when using greedy strategy."""
+    # Set greedy strategy for deterministic output
+    params_response = client.post(
+        "/params/",
+        json = {"model_name": TEST_MODEL_NAME, "post_processing_strategy": "greedy"}
+    )
+    assert params_response.status_code == status.HTTP_200_OK
+
+    prompt = "Write exactly 3 words about cats."
+
+    # Get non-streaming response
+    non_stream_response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}]
+        }
+    )
+    assert non_stream_response.status_code == status.HTTP_200_OK
+    non_stream_content = non_stream_response.json()["choices"][0]["message"]["content"]
+
+    # Get streaming response
+    stream_response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "stream": True
+        }
+    )
+    assert stream_response.status_code == status.HTTP_200_OK
+    assert "text/event-stream" in stream_response.headers["content-type"]
+
+    # Parse SSE streaming content
+    stream_content_parts = []
+    events = stream_response.text.strip().split('\n\n')
+
+    for event in events:
+        for line in event.split('\n'):
+            if line.startswith('data: '):
+                chunk_data = line[6:]
+                if chunk_data.strip():
+                    try:
+                        chunk = json.loads(chunk_data)
+                        if (chunk.get("choices") and 
+                            len(chunk["choices"]) > 0 and 
+                            "delta" in chunk["choices"][0] and
+                            "content" in chunk["choices"][0]["delta"]):
+                            stream_content_parts.append(chunk["choices"][0]["delta"]["content"])
+                    except json.JSONDecodeError:
+                        assert False
+
+    stream_content = "".join(stream_content_parts)
+
+    # Compare responses (should be identical with greedy strategy)
+    assert stream_content == non_stream_content, f"Streaming and non-streaming responses should match. Stream: '{stream_content}', Non-stream: '{non_stream_content}'"
+    print(f"Consistent response: {stream_content}")
+
+def test_streaming_error_handling(load_model):
+    """Test streaming behavior with invalid input."""
+    # Test with missing messages
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [],
+            "stream": True
+        }
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+    # Test with invalid model
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": "invalid_model",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "stream": True
+        }
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND

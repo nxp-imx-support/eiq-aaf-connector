@@ -10,6 +10,8 @@
 #
 
 from abc import ABC, abstractmethod
+from typing import Generator
+
 from ..models.models import *
 from .ToolParsers import ToolParserFactory, ToolParser
 from .Tokenizer import Tokenizer
@@ -60,6 +62,10 @@ class Llm(ABC):
 
     @abstractmethod
     def unload_model(self) -> bool:
+        pass
+    
+    @abstractmethod
+    def get_response_stream(self, request: ChatRequest) -> Generator[str, Any, None]:
         pass
 
     @abstractmethod

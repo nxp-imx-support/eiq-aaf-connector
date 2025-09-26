@@ -6,6 +6,11 @@ TEST_TOOL_CALLING_MODES = ["non-native", "native"]
 
 TEST_TOKENIZER_PATH = "/usr/share/llm/{}/tokenizer".format(TEST_MODEL_NAME)
 
+TEST_MESSAGE = ChatMessage(
+    role="user",
+    content="Hello"
+)
+
 TEST_TOOL1 = Tool(function=Function(
     name="test_tool1",
     description="A test tool for unit testing",

@@ -11,6 +11,8 @@
 
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks, status, Response
+from fastapi.responses import StreamingResponse
+
 import uuid
 import logging
 
@@ -93,24 +95,31 @@ async def chat_completions(req: ChatRequest):
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="Model is loading. Try again later.")
     try:
-        result = model.get_full_response(req)
+        if req.stream:
+            # If streaming is requested, return a streaming response
+            return StreamingResponse(
+                model.get_response_stream(req),
+                media_type="text/event-stream"
+            )
+        else:
+            result = model.get_full_response(req)
+            response = ChatResponse(
+            id=f"chatcmpl-{uuid.uuid4()}",
+            choices=[Choice(message=result)]
+        )
+    
+        #  Logging response details when logger is set to DEBUG
+        if logger.isEnabledFor(logging.DEBUG):
+            try:
+                with open("latest_response.json", "a") as f:
+                    f.write(response.model_dump_json())
+                    logger.debug(f"Response logged for model {req.model}")
+            except Exception as e:
+                logger.error(f"Failed to log request: {e}")
+
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                             detail=str(e))
-
-    response = ChatResponse(
-        id=f"chatcmpl-{uuid.uuid4()}",
-        choices=[Choice(message=result)]
-    )
-    
-    #  Logging response details when logger is set to DEBUG
-    if logger.isEnabledFor(logging.DEBUG):
-        try:
-            with open("latest_response.json", "a") as f:
-                f.write(response.model_dump_json())
-                logger.debug(f"Response logged for model {req.model}")
-        except Exception as e:
-            logger.error(f"Failed to log request: {e}")
 
     return response
 

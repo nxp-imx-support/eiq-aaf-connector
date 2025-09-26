@@ -50,7 +50,7 @@ class TestTextLlm:
     def test_pre_parse_request_without_tool_parser(self):
         """Test pre-parsing request without tool parser"""
         request = ChatRequest(model=TEST_MODEL_NAME,
-                              messages=[],
+                              messages=[TEST_MESSAGE],
                               tools=[TEST_TOOL, TEST_TOOL_WEATHER])
         
         result = self.text_llm.pre_parse_request(request)
@@ -61,12 +61,12 @@ class TestTextLlm:
         """Test pre-parsing request with tool parser"""
         mock_tool_parser = Mock()
         mock_request = ChatRequest(model=TEST_MODEL_NAME,
-                                   messages=[],
+                                   messages=[TEST_MESSAGE],
                                    tools=[TEST_TOOL])
         mock_tool_parser.parse_request.return_value = mock_request
         self.text_llm.tool_parser = mock_tool_parser
         
-        request = ChatRequest(model=TEST_MODEL_NAME, messages=[], tools=[TEST_TOOL])
+        request = ChatRequest(model=TEST_MODEL_NAME, messages=[TEST_MESSAGE], tools=[TEST_TOOL])
         result = self.text_llm.pre_parse_request(request)
         
         mock_tool_parser.parse_request.assert_called_once_with(request)

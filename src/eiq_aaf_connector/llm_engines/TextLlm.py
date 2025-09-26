@@ -9,9 +9,13 @@
 # not retain, install, activate or otherwise use the software.
 #
 
+import uuid
+import time
+import json
+
 from ..kinara_wrapper import kinara_llm
 from .Llm import Llm
-from typing import override
+from typing import override, Generator
 from ..models.models import *
 import time
 
@@ -113,17 +117,16 @@ class TextLlm(Llm):
             elif status == kinara_llm.GenerateStatus.Abort:
                 logger.warning("\nGeneration aborted")
                 break
-
-    @override
-    def get_full_response(self, request: ChatRequest) -> ChatMessage:
+    
+    def prepare_input(self, request: ChatRequest) -> list[int]:
         """
-        Generate a complete response for the given chat request.
-        
+        Prepare prompt and truncate messages to fit within model's context limit.
+
         Args:
-            request (ChatRequest): The chat request containing messages and tools
-            
+            request (ChatRequest): The chat request to prepare
+
         Returns:
-            ChatMessage: The parsed response message from the model
+            list[int]: Truncated token IDs ready for generation
         """
         request = self.pre_parse_request(request)
 
@@ -149,13 +152,101 @@ class TextLlm(Llm):
                                                        tools=request.tools)
             if not truncated:
                 raise ValueError("Prompt cannot fit in context window")
-
+        
         if truncated:
             logger.warning("Prompt truncated to fit context window")
+        
+        return token_ids
+
+    @override
+    def get_full_response(self, request: ChatRequest) -> ChatMessage:
+        """
+        Generate a complete response for the given chat request.
+        
+        Args:
+            request (ChatRequest): The chat request containing messages and tools
+            
+        Returns:
+            ChatMessage: The parsed response message from the model
+        """
+        token_ids = self.prepare_input(request)
+
         response = "".join(self.response_generator(token_ids))
 
         return self.post_parse_request(response)
     
+    @override
+    def get_response_stream(self, request: ChatRequest) -> Generator[str, Any, None]:
+        """
+        Generate a streaming response for the given chat request.
+
+        Args:
+            request (ChatRequest): The chat request containing messages and tools
+
+        Yields:
+            str: Generated response tokens
+        """
+        
+        # Convenience function to standardize chunk serialization in this method
+        def serialize_chunk(chunk: CompletionsChunk):
+            return f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
+        
+        token_ids = self.prepare_input(request)
+        stream_id = f"chatcmpl-{uuid.uuid4()}"
+        msg_index = 0
+        response_chunk = CompletionsChunk(
+            id=stream_id,
+            object="chat.completion.chunk", 
+            created=time.time(),
+            model=self.name,
+            choices=[
+                ChunkChoice(
+                    index=msg_index,
+                    delta=ChunkDelta(role="assistant", content=""),
+                    finish_reason=None
+                )
+            ]
+        )
+
+        msg_index = msg_index + 1
+        
+        yield serialize_chunk(response_chunk)
+
+        for response_token in self.response_generator(token_ids):
+            response_chunk = CompletionsChunk(
+                id=stream_id,
+                object="chat.completion.chunk",
+                created=time.time(),
+                model=self.name,
+                choices=[
+                    ChunkChoice(
+                        index=msg_index,
+                        delta=ChunkDelta(content=response_token),
+                        finish_reason=None
+                    )
+                ]
+            )
+
+            msg_index = msg_index + 1
+
+            yield serialize_chunk(response_chunk)
+
+        
+        response_chunk = CompletionsChunk(
+            id=stream_id,
+            object="chat.completion.chunk",
+            created=time.time(),
+            model=self.name,
+            choices=[
+                ChunkChoice(
+                    index=msg_index,
+                    delta=ChunkDelta(),
+                    finish_reason="stop"
+                )
+            ]
+        )
+        yield serialize_chunk(response_chunk)
+
     @override
     def get_default_params(self, post_processing_approach: str) -> LLMParams:
         """

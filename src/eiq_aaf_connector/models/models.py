@@ -9,7 +9,7 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from pydantic import BaseModel, ConfigDict, model_validator, Field
+from pydantic import BaseModel, ConfigDict, model_validator, Field, field_validator
 from typing import Optional, Any
 
 class ModelInfo(BaseModel):
@@ -37,6 +37,35 @@ class ChatRequest(BaseModel):
     model: str
     messages: list[ChatMessage]
     tools: Optional[list[Tool]] = None
+    stream: Optional[bool] = False
+
+    @field_validator('messages', mode='after')
+    @classmethod
+    def validate_messages(cls, messages: list[ChatMessage]) -> list[ChatMessage]:
+        """
+        Validate that at least one message exists
+        """
+        if len(messages) == 0:
+            raise ValueError("At least one message is required in the chat request")
+        return messages
+
+class ChunkDelta(BaseModel):
+    role: Optional[str] = None
+    content: Optional[str] = None
+    tool_calls: Optional[list[dict]] = None
+
+class ChunkChoice(BaseModel):
+    index: int
+    delta: Optional[ChunkDelta] = None
+    finish_reason: Optional[str] = None
+
+
+class CompletionsChunk(BaseModel):
+    id: str
+    object: str
+    created: float
+    model: str
+    choices: list[ChunkChoice]
 
 class Choice(BaseModel):
     message: ChatMessage
