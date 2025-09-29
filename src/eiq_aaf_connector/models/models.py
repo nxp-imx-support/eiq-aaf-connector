@@ -59,7 +59,6 @@ class ChunkChoice(BaseModel):
     delta: Optional[ChunkDelta] = None
     finish_reason: Optional[str] = None
 
-
 class CompletionsChunk(BaseModel):
     id: str
     object: str
@@ -134,7 +133,6 @@ class LLMParamsRequest(BaseModel):
     post_processing_strategy: Optional[str] = None
     params: Optional[dict[str, int | float | str]] = None
 
-    
     @model_validator(mode='after')
     def validate_model(self):
         if self.post_processing_strategy is not None and self.params is not None:

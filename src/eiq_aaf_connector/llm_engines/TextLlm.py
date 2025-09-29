@@ -12,12 +12,13 @@
 import uuid
 import time
 import json
+from enum import Enum
 
 from ..kinara_wrapper import kinara_llm
 from .Llm import Llm
 from typing import override, Generator
 from ..models.models import *
-import time
+from .ToolParsers import NativeToolParser
 
 from ..config.LoggerConfig import get_logger
 
@@ -191,6 +192,69 @@ class TextLlm(Llm):
         def serialize_chunk(chunk: CompletionsChunk):
             return f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
         
+        # Convenience function to handle streaming response generation
+        def flush_chunk(current_response, msg_index, tool_call=False):
+            if not tool_call:
+                delta = ChunkDelta(content=current_response)
+            else:
+                try:
+                    delta = ChunkDelta(tool_calls=[{"function" : json.loads(current_response)}])
+                except:
+                    logger.warning("Model produced invalidly formed tool call")
+                    delta = ChunkDelta(content=current_response)
+            
+            response_chunk = CompletionsChunk(
+                id=stream_id,
+                object="chat.completion.chunk",
+                created=time.time(),
+                model=self.name,
+                choices=[
+                    ChunkChoice(
+                        index=msg_index,
+                        delta=delta,
+                        finish_reason=None
+                    )
+                ]
+            )
+
+            return serialize_chunk(response_chunk)
+        
+        # Define state machine of token-by-token stream generation.
+        class GenerationState(Enum):
+            TEXT = 1
+            TOOL_CALL = 2
+            COMPLETED_TOOL_CALL = 3
+        
+        # For non-native tool parsers we cannot know if the model will be calling a tool until the end, so we need to stream the entire response in one chunk.
+        if self.tool_parser and not isinstance(self.tool_parser, NativeToolParser):
+            logger.warning("""Per-token streaming is not supported for Non-Native Tool parsers. Full response will be streamed in a single chunk.
+                              To get full streaming functionality, either disable tool calling for this model or use one which supports Native Tool Parsing.
+                           """)
+            response = self.get_full_response(request)
+            if response.content == "":
+                finish_reason = "tool_calls"
+            else:
+                finish_reason = "stop"
+
+            stream_id = f"chatcmpl-{uuid.uuid4()}"
+            msg_index = 0
+            response_chunk = CompletionsChunk(
+                id=stream_id,
+                object="chat.completion.chunk", 
+                created=time.time(),
+                model=self.name,
+                choices=[
+                    ChunkChoice(
+                        index=msg_index,
+                        delta=ChunkDelta(role=response.role, content=response.content, tool_calls=response.tool_calls),
+                        finish_reason=finish_reason
+                    )
+                ]
+            )
+            yield serialize_chunk(response_chunk)
+            return
+        
+        # Stream the response token by token. Prepare prompt and send start chunk
         token_ids = self.prepare_input(request)
         stream_id = f"chatcmpl-{uuid.uuid4()}"
         msg_index = 0
@@ -212,26 +276,47 @@ class TextLlm(Llm):
         
         yield serialize_chunk(response_chunk)
 
-        for response_token in self.response_generator(token_ids):
-            response_chunk = CompletionsChunk(
-                id=stream_id,
-                object="chat.completion.chunk",
-                created=time.time(),
-                model=self.name,
-                choices=[
-                    ChunkChoice(
-                        index=msg_index,
-                        delta=ChunkDelta(content=response_token),
-                        finish_reason=None
-                    )
-                ]
-            )
-
-            msg_index = msg_index + 1
-
-            yield serialize_chunk(response_chunk)
-
+        response_generator = self.response_generator(token_ids)
         
+        state = GenerationState.TEXT
+        current_response = ""
+
+        for response_token in response_generator:
+            current_response += response_token
+
+            if self.tool_parser:
+                # We need to consider tools
+                if state == GenerationState.TEXT:
+                    # Check if tool call is detected
+                    if current_response == self.tool_parser.tool_start_tag:
+                        # Detected start of tool call
+                        state = GenerationState.TOOL_CALL
+                        # Tool call tag should not be added to the response
+                        current_response = ""
+                    elif current_response not in self.tool_parser.tool_start_tag:
+                        # Current response cannot be start of a tool call, so stream response as text
+                        yield flush_chunk(current_response, msg_index)
+                        msg_index += 1
+                        current_response = ""
+                
+                if state == GenerationState.TOOL_CALL:
+                    if current_response.endswith(self.tool_parser.tool_end_tag):
+                        # Detected end of tool call. We should stream the full tool_call and ignore rest of the output.
+                        current_response = current_response.removesuffix(self.tool_parser.tool_end_tag)
+                        state = GenerationState.COMPLETED_TOOL_CALL
+                        yield flush_chunk(current_response, msg_index, tool_call=True)
+                        msg_index += 1
+                        current_response = ""
+                        # Tool call tag should not be added to the response
+                        current_response = ""
+            else:
+                # No tools case. Simply stream tokens
+                yield flush_chunk(current_response, msg_index)
+                msg_index += 1
+                current_response = ""
+
+        # Send final response chunk to indicate generation is complete
+        finish_reason = "tool_calls" if state == GenerationState.COMPLETED_TOOL_CALL else "stop"
         response_chunk = CompletionsChunk(
             id=stream_id,
             object="chat.completion.chunk",
@@ -241,7 +326,7 @@ class TextLlm(Llm):
                 ChunkChoice(
                     index=msg_index,
                     delta=ChunkDelta(),
-                    finish_reason="stop"
+                    finish_reason=finish_reason
                 )
             ]
         )

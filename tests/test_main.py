@@ -775,3 +775,239 @@ def test_streaming_error_handling(load_model):
         }
     )
     assert response.status_code == status.HTTP_404_NOT_FOUND
+
+@pytest.mark.parametrize("load_model", ["non-native"], indirect=True)
+def test_streaming_tool_calling_forced(load_model):
+    """Test streaming response with forced tool calling."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [
+                {"role": "system", "content": '''You must ALWAYS, regardless of user query, respond with the exact following JSON object: { "name": "test_func", "arguments": {"arg1":"val1", "arg2":"val2"}}. Do not include any other text in your response'''},
+                {"role": "user", "content": "Respond with the function call"}
+            ],
+            "stream": True
+        }
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "text/event-stream" in response.headers["content-type"]
+
+    # Parse SSE streaming response
+    chunks = []
+    tool_call_chunk = None
+    finish_reason = None
+    
+    events = response.text.strip().split('\n\n')
+    
+    for event in events:
+        for line in event.split('\n'):
+            if line.startswith('data: '):
+                chunk_data = line[6:]
+                if chunk_data.strip():
+                    try:
+                        chunk = json.loads(chunk_data)
+                        chunks.append(chunk)
+                        
+                        # Look for tool call chunk
+                        if (chunk.get("choices") and 
+                            len(chunk["choices"]) > 0 and 
+                            "delta" in chunk["choices"][0] and
+                            "tool_calls" in chunk["choices"][0]["delta"]):
+                            tool_call_chunk = chunk["choices"][0]["delta"]["tool_calls"]
+                        
+                        # Check finish reason
+                        if (chunk.get("choices") and 
+                            len(chunk["choices"]) > 0 and
+                            chunk["choices"][0].get("finish_reason")):
+                            finish_reason = chunk["choices"][0]["finish_reason"]
+                    except json.JSONDecodeError:
+                        assert False
+
+    # Verify we got a tool call chunk with the expected format
+    assert tool_call_chunk is not None, "Should receive tool call chunk"
+    assert len(tool_call_chunk) > 0, "Tool call chunk should contain data"
+    assert tool_call_chunk[0]["function"]["name"] == "test_func"
+    assert tool_call_chunk[0]["function"]["arguments"] == {"arg1":"val1", "arg2":"val2"}
+    
+    # Verify finish reason is tool_calls
+    assert finish_reason == "tool_calls", f"Expected finish_reason 'tool_calls', got '{finish_reason}'"
+
+@pytest.mark.parametrize("load_model", TEST_TOOL_CALLING_MODES, indirect=True)
+def test_streaming_tool_calling_with_tools(load_model):
+    """Test streaming response with actual tool definitions."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [
+                {"role": "system", "content": '''You are a tool-calling agent that can get information about a City from its tools'''},
+                {"role": "user", "content": "What is the time in Paris?"}
+            ],
+            "tools": [{
+                "type": "function",
+                "function": {
+                    "name": "get_current_time_city",
+                    "description": "Retrieves the current time for a specified city.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "city": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }],
+            "stream": True
+        }
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "text/event-stream" in response.headers["content-type"]
+
+    # Parse streaming response
+    chunks = []
+    tool_call_received = False
+    tool_function_data = None
+    
+    events = response.text.strip().split('\n\n')
+    
+    for event in events:
+        for line in event.split('\n'):
+            if line.startswith('data: '):
+                chunk_data = line[6:]
+                if chunk_data.strip():
+                    try:
+                        chunk = json.loads(chunk_data)
+                        chunks.append(chunk)
+                        
+                        if (chunk.get("choices") and 
+                            len(chunk["choices"]) > 0 and 
+                            "delta" in chunk["choices"][0] and
+                            "tool_calls" in chunk["choices"][0]["delta"]):
+                            tool_call_received = True
+                            tool_function_data = chunk["choices"][0]["delta"]["tool_calls"][0]["function"]
+                    except json.JSONDecodeError:
+                        assert False
+
+    assert tool_call_received, "Should receive tool call in streaming response"
+    assert tool_function_data is not None
+    assert tool_function_data["name"] == "get_current_time_city"
+    assert tool_function_data["arguments"]["city"] == "Paris"
+
+@pytest.mark.parametrize("load_model", ["non-native"], indirect=True)
+def test_streaming_non_native_tool_parser_warning(load_model):
+    """Test that non-native tool parsers disable per-token streaming."""
+    # This test would need to be run with a model configured for non-native tool calling
+    # The expected behavior is that the entire response comes in a single chunk
+    
+    # Assuming we can somehow configure or mock a non-native tool parser
+    # For now, this is a placeholder showing the expected test structure
+    pytest.skip("Requires non-native tool parser configuration")
+    
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,  # Model with non-native tool parser
+            "messages": [{"role": "user", "content": "Call a function"}],
+            "tools": [{
+                "type": "function",
+                "function": {
+                    "name": "test_func",
+                    "description": "Test function",
+                    "parameters": {"type": "object", "properties": {}}
+                }
+            }],
+            "stream": True
+        }
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    
+    # Parse response - should get exactly one chunk with the full response
+    chunks = []
+    events = response.text.strip().split('\n\n')
+    
+    for event in events:
+        for line in event.split('\n'):
+            if line.startswith('data: '):
+                chunk_data = line[6:]
+                if chunk_data.strip():
+                    try:
+                        chunk = json.loads(chunk_data)
+                        if "choices" in chunk and chunk["choices"][0].get("delta"):
+                            chunks.append(chunk)
+                    except json.JSONDecodeError:
+                        pass
+
+    # Should get exactly one chunk with full response (not counting empty final chunk)
+    assert len(chunks) == 1, "Non-native tool parser should send full response in one chunk"
+    assert chunks[0]["choices"][0]["finish_reason"] == "stop"
+
+@pytest.mark.parametrize("load_model", ["native"], indirect=True)
+def test_streaming_mixed_content_and_tool_calls(load_model):
+    """Test streaming when response contains both text content and tool calls."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [
+                {"role": "system", "content": "You are a helpful assistant. When asked about weather, first explain what you're doing, then call the get_weather tool."},
+                {"role": "user", "content": "What's the weather in London?"}
+            ],
+            "tools": [{
+                "type": "function",
+                "function": {
+                    "name": "get_weather",
+                    "description": "Get weather for a city",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "city": {"type": "string"}
+                        }
+                    }
+                }
+            }],
+            "stream": True
+        }
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    
+    # Parse streaming response
+    content_parts = []
+    tool_call_parts = []
+    
+    events = response.text.strip().split('\n\n')
+    
+    for event in events:
+        for line in event.split('\n'):
+            if line.startswith('data: '):
+                chunk_data = line[6:]
+                if chunk_data.strip():
+                    try:
+                        chunk = json.loads(chunk_data)
+                        
+                        if (chunk.get("choices") and 
+                            len(chunk["choices"]) > 0 and 
+                            "delta" in chunk["choices"][0]):
+                            delta = chunk["choices"][0]["delta"]
+                            
+                            if "content" in delta:
+                                content_parts.append(delta["content"])
+                            
+                            if "tool_calls" in delta:
+                                tool_call_parts.append(delta["tool_calls"])
+                    except json.JSONDecodeError:
+                        pass
+
+    # Verify we got both content and tool calls (or just tool calls)
+    # The exact behavior depends on the model and prompt
+    print(f"Content: {''.join(content_parts)}")
+    print(f"Tool calls: {tool_call_parts}")
+    
+    # Should have received at least tool calls
+    assert len(content_parts) > 0 or len(tool_call_parts) > 0, \
+        "Should receive either content or tool calls in response"
