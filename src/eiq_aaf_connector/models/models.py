@@ -91,6 +91,7 @@ class LlmConfig(BaseModel):
 class ServerConfig(BaseModel):
     model_config_path: str
     model_tokenizer_path: str
+    hf_model_config_path: str
     log_level: str
     available_models: list[LlmConfig]
     

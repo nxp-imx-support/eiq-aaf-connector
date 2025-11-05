@@ -10,6 +10,7 @@
 #
 
 from .TextLlm import TextLlm
+from .HfLlm import HfLlm
 from .Llm import Llm
 
 from ..config.LoggerConfig import get_logger
@@ -19,7 +20,8 @@ logger = get_logger(__name__)
 class LlmFactory:
     __typesMapping: dict[str, type[Llm]] = {
         # Currently only supports text model
-        "text": TextLlm
+        "text": TextLlm,
+        "hf": HfLlm
     }
 
     @staticmethod

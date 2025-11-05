@@ -6,6 +6,7 @@ Tested on imx-image-full lf-6.6.36 on i.MX 8MP.
 The Kinara Runtime SDK and the Kinara LLM Edge Studio must be installed on the board.
 
 *Note:* It is highly recommended to use ssh instead of the serial port when running the uv commands.
+*NOTE for HF-API models:* The DV_TGT_ROOT variable needs to be set to the Kinara SDK installation directory. We suggest using a .env file to set it.
 
 ## Instructions
 

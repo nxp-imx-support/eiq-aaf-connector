@@ -17,7 +17,7 @@ from .ToolParsers import ToolParserFactory, ToolParser
 from .Tokenizer import Tokenizer
 from ..config.ConfigManager import config_manager
 
-from ..kinara_wrapper import kinara_llm
+import kinara_llm
 
 class Llm(ABC):
 

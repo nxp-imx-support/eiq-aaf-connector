@@ -14,7 +14,7 @@ import time
 import json
 from enum import Enum
 
-from ..kinara_wrapper import kinara_llm
+import kinara_llm
 from .Llm import Llm
 from typing import override, Generator
 from ..models.models import *
@@ -110,13 +110,13 @@ class TextLlm(Llm):
                     yield response
                 time.sleep(0.01)  # Small delay to avoid busy waiting
             elif status == kinara_llm.GenerateStatus.Stopped:
-                logger.info("\nGeneration completed")
+                logger.info("Generation completed")
                 break
             elif status == kinara_llm.GenerateStatus.Error:
-                logger.error("\nError during generation")
+                logger.error("Error during generation")
                 break
             elif status == kinara_llm.GenerateStatus.Abort:
-                logger.warning("\nGeneration aborted")
+                logger.warning("Generation aborted")
                 break
     
     def prepare_input(self, request: ChatRequest) -> list[int]:

@@ -20,6 +20,7 @@ class TestModelManagerLoadModel:
         with patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager') as mock_config_manager:
             mock_config_manager.get_server_config.return_value = ServerConfig(model_config_path="",
                                                                               model_tokenizer_path="",
+                                                                              hf_model_config_path="",
                                                                               log_level= "",
                                                                               available_models=[])
             self.model_manager = ModelManager()
@@ -217,6 +218,7 @@ class TestModelManagerInitialization:
         return ServerConfig(
             model_config_path="",
             model_tokenizer_path="",
+            hf_model_config_path="",
             log_level=log_level,
             available_models=available_models
         )
