@@ -10,42 +10,34 @@
 #
 
 import json
+from typing import override
 
 import numpy as np
 import torch
-from outlines_core import Guide, Index, Vocabulary
-from outlines_core.json_schema import build_regex_from_schema
 
-from ...optimum.ara import CustomLogitsProcessor
+from .OutlinesLogitsProcessor import OutlinesLogitsProcessor
 from ...config.LoggerConfig import get_logger
 
 logger = get_logger(__name__)
 
-class ToolsLogitsProcessor(CustomLogitsProcessor):
+class ToolsLogitsProcessor(OutlinesLogitsProcessor):
             def __init__(self, tool_call_tag: str, tokenizer, tool_call_schema="{}"):
-                super().__init__()
+                super().__init__(tokenizer=tokenizer, schema=tool_call_schema)
+
                 self.tool_call_tag = tool_call_tag
                 self.tool_call_schema = tool_call_schema
-                dict_schema = json.loads(tool_call_schema)
-                regex = build_regex_from_schema(json.dumps(dict_schema))
-                
-                self.tokenizer = tokenizer
-                vocab = tokenizer.get_vocab()
-                vocab.pop(tokenizer.eos_token, None)
-                vocab = {k: [v] for k, v in vocab.items()}
-                
-                self.eos_token_id = tokenizer.eos_token_id
-                self.vocabulary = Vocabulary(self.eos_token_id, vocab)
-                self.index = Index(regex, self.vocabulary)
-                self.guide = Guide(self.index)
                 self.is_active = False
-                self.allowed_tokens = self.guide.get_tokens()
             
+            @override
+            def reset_guide(self):
+                 self.is_active = False
+                 return super().reset_guide()
+
+            @override
             def __call__(self, input_ids: torch.LongTensor, scores: np.ndarray, new_prompt: bool = False, **kwargs) -> np.ndarray:
                 if new_prompt:
-                    self.guide.reset()
-                    self.allowed_tokens = self.guide.get_tokens()
-                    self.is_active = False
+                    self.reset_guide()
+
                 if not self.is_active:
                     token = np.argmax(scores, axis=-1, keepdims=True).astype("int32")
 
@@ -58,14 +50,6 @@ class ToolsLogitsProcessor(CustomLogitsProcessor):
                     self.is_active = False
                     return np.array([self.tokenizer.encode("</tool_call>")])
                 
-                masked_scores = np.array([-np.inf] * len(scores))
-                for token_id in self.allowed_tokens:
-                    masked_scores[token_id] = scores[token_id]
-                
-                scores = masked_scores
-                token = np.argmax(scores, axis=-1, keepdims=True).astype("int32")
-                self.allowed_tokens = self.guide.advance(token[0])
-                
-                logger.debug("TC:" + self.tokenizer.decode(token[0]))
-                
-                return token
+                masked_scores = self.apply_mask(scores)
+
+                return self.select_token(masked_scores)
