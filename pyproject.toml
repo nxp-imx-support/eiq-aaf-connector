@@ -15,7 +15,6 @@ dependencies = [
     "uvicorn>=0.34.2",
     "pytest-rerunfailures>=15.1",
     "outlines-core>=0.2.13",
-    "kinara-llm",
     "torch>=2.9.0",
     "pillow>=12.0.0",
     "qwen-vl-utils>=0.0.14",
@@ -24,7 +23,6 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-kinara-llm = { path = "/usr/share/llm/llm-app-python" }
 
 [tool.pytest.ini_options]
 addopts = "-s -v"

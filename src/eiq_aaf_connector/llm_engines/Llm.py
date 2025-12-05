@@ -10,14 +10,26 @@
 #
 
 from abc import ABC, abstractmethod
-from typing import Generator
+import os
+import threading
+import json
+import time
+from typing import Generator, Any, Optional
+from enum import Enum
+import uuid
 
 from ..models.models import *
-from .ToolParsers import ToolParserFactory, ToolParser
-from .Tokenizer import Tokenizer
+from .ToolParsers import ToolParserFactory, NativeToolParser
 from ..config.ConfigManager import config_manager
+from ..config.LoggerConfig import get_logger
+from ..optimum.ara import AraGenerationConfig
+from .guided_generation import ToolsLogitsProcessor
 
-import kinara_llm
+from transformers.models.auto.tokenization_auto import AutoTokenizer
+from transformers.generation.streamers import TextIteratorStreamer
+from fastapi import HTTPException, status
+
+logger = get_logger(__name__)
 
 class Llm(ABC):
 
@@ -31,50 +43,371 @@ class Llm(ABC):
 
         server_config = config_manager.get_server_config()
         if llm_path == "":
-            llm_path = server_config.model_config_path.format(model_name)
+            llm_path = server_config.hf_model_config_path.format(model_name)
         if tokenizer_path == "":
             tokenizer_path = server_config.model_tokenizer_path.format(model_name)
 
-        self.llm = kinara_llm.ApiInterface(llm_path)
-        self.tokenizer = Tokenizer(tokenizer_path, True)
+        self.model_path = llm_path
+        
+        self.tokenizer = AutoTokenizer.from_pretrained(os.path.realpath(tokenizer_path))
         self._name = model_name
         self._description = model_description
         self.set_tool_parser(tool_calling)
         self.max_prompt_size = max_prompt_size
-        self.llmParams: LLMParams
+        self.llmParams: LLMParams = self.get_default_params("sampling")
         self._ready = False
+        self.model = None
+        self.generation_config = AraGenerationConfig.from_pretrained(self.model_path)
+        self.custom_logits_processor = None
 
     def set_tool_parser(self, tool_calling:str):
         tool_parser_factory = ToolParserFactory()
         self.tool_parser = tool_parser_factory.create(tool_calling)
 
     @abstractmethod
-    def update_params(self, request: LLMParamsRequest) -> int:
-        pass
-    
-    @abstractmethod
-    def get_performance(self) -> dict:
-        pass
-
-    @abstractmethod
     def load_model(self):
         pass
 
-    @abstractmethod
     def unload_model(self) -> bool:
-        pass
+        """
+        Unload the HuggingFace model and free resources.
+        
+        Returns:
+            bool: True if model was successfully unloaded, False otherwise
+        """
+        try:
+            if self.model:
+                del self.model
+            if self.generation_config:
+                del self.generation_config
+            if self.custom_logits_processor:
+                del self.custom_logits_processor
+            self._ready = False
+            logger.info(f"Model {self.name} unloaded successfully")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to unload model {self.name}: {e}")
+            return False
     
-    @abstractmethod
-    def get_response_stream(self, request: ChatRequest) -> Generator[str, Any, None]:
-        pass
+    def _update_generation_config(self):
+        """Update generation config based on current llmParams."""
+        if self.generation_config:
+            self.generation_config.temperature = self.llmParams.temperature
+            self.generation_config.top_k = self.llmParams.top_k
+            self.generation_config.top_p = self.llmParams.top_p
+            self.generation_config.do_sample = self.llmParams.temperature > 0
+
+    def _create_tool_logits_processor(self, tools_schema: Optional[str] = None):
+        """Create a custom logits processor for tool calling if needed."""
+        if not self.tool_parser or not tools_schema:
+            return None
+        
+        if self.tool_parser and tools_schema:
+            return ToolsLogitsProcessor(
+                self.tool_parser.tool_start_tag,
+                self.tokenizer,
+                tools_schema
+            )
+        return None
+    
+    def pre_parse_request(self, request: ChatRequest) -> ChatRequest:
+        """
+        Pre-process the chat request, handling tool parsing if available.
+        
+        Args:
+            request (ChatRequest): The incoming chat request to process
+            
+        Returns:
+            ChatRequest: The processed chat request with tools handled
+        """
+        if self.tool_parser:
+            request = self.tool_parser.parse_request(request)
+        else:
+            request.tools = []
+        return request
+    
+    def post_parse_request(self, response: str) -> ChatMessage:
+        """
+        Post-process the response string into a ChatMessage object.
+        
+        Args:
+            response (str): The raw response string from the model
+            
+        Returns:
+            ChatMessage: The parsed response as a chat message
+        """
+        if self.tool_parser:
+            parsed_response = self.tool_parser.parse_response(response)
+        else:
+            parsed_response = ChatMessage(role="assistant", content=response)
+        return parsed_response
 
     @abstractmethod
+    def prepare_input(self, request: ChatRequest) -> tuple:
+        pass
+
+    def response_generator(self, inputs: dict, tools_schema: Optional[str] = None) -> Generator[str, None, None]:
+        """
+        Generate streaming response tokens from the model given inputs.
+        
+        Args:
+            inputs (dict): The tokenized inputs for the model
+            tools_schema (str): JSON schema for tool calling validation
+            
+        Yields:
+            str: Decoded token strings as they are generated
+        """
+        # Create custom logits processor if tools are involved
+        logger.debug("generation_config: %s", self.generation_config)
+        custom_processor = self._create_tool_logits_processor(tools_schema) if tools_schema else None
+        
+        streamer = TextIteratorStreamer(self.tokenizer, skip_special_tokens=True)
+        
+        # Generate with streaming
+        generation_kwargs = {
+            **inputs,
+            'streamer': streamer,
+            'generation_config': self.generation_config
+        }
+        
+        if custom_processor:
+            generation_kwargs['custom_logits_processor'] = custom_processor
+        
+        # self.model.generate(**generation_kwargs)
+        if not self.model:
+            logger.warning(f"Model {self.name} is not loaded")
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Model not ready")
+
+        thread = threading.Thread(target=self.model.generate, kwargs=generation_kwargs)
+        thread.start()
+
+        # Yield tokens as they become available
+        for text_token in streamer:
+            logger.debug(text_token)
+            yield text_token
+        
+        thread.join()
+
     def get_full_response(self, request: ChatRequest) -> ChatMessage:
-        pass
+        """
+        Generate a complete response for the given chat request.
+        
+        Args:
+            request (ChatRequest): The chat request containing messages and tools
+            
+        Returns:
+            ChatMessage: The parsed response message from the model
+        """
+        inputs, tools_schema = self.prepare_input(request)
+        
+        # Generate full response
+        response = "".join(self.response_generator(inputs, tools_schema))
+        
+        return self.post_parse_request(response)
 
-    @abstractmethod
+    def get_response_stream(self, request: ChatRequest) -> Generator[str, Any, None]:
+        """
+        Generate a streaming response for the given chat request.
+
+        Args:
+            request (ChatRequest): The chat request containing messages and tools
+
+        Yields:
+            str: Generated response chunks in SSE format
+        """
+        
+        def serialize_chunk(chunk: CompletionsChunk):
+            return f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
+        
+        def flush_chunk(current_response, msg_index, tool_call=False):
+            if not tool_call:
+                delta = ChunkDelta(content=current_response)
+            else:
+                try:
+                    delta = ChunkDelta(tool_calls=[{"function": json.loads(current_response)}])
+                except:
+                    logger.warning("Model produced invalidly formed tool call")
+                    delta = ChunkDelta(content=current_response)
+            
+            response_chunk = CompletionsChunk(
+                id=stream_id,
+                object="chat.completion.chunk",
+                created=time.time(),
+                model=self.name,
+                choices=[
+                    ChunkChoice(
+                        index=msg_index,
+                        delta=delta,
+                        finish_reason=None
+                    )
+                ]
+            )
+            return serialize_chunk(response_chunk)
+        
+        class GenerationState(Enum):
+            TEXT = 1
+            TOOL_CALL = 2
+            COMPLETED_TOOL_CALL = 3
+        
+        # For non-native tool parsers we cannot know if the model will be calling a tool until the end, so we need to stream the entire response in one chunk.
+        if self.tool_parser and not isinstance(self.tool_parser, NativeToolParser):
+            logger.warning("""Per-token streaming is not supported for Non-Native Tool parsers. Full response will be streamed in a single chunk.
+                              To get full streaming functionality, either disable tool calling for this model or use one which supports Native Tool Parsing.
+                           """)
+            response = self.get_full_response(request)
+            if response.content == "":
+                finish_reason = "tool_calls"
+            else:
+                finish_reason = "stop"
+
+            stream_id = f"chatcmpl-{uuid.uuid4()}"
+            msg_index = 0
+            response_chunk = CompletionsChunk(
+                id=stream_id,
+                object="chat.completion.chunk", 
+                created=time.time(),
+                model=self.name,
+                choices=[
+                    ChunkChoice(
+                        index=msg_index,
+                        delta=ChunkDelta(role=response.role, content=response.content, tool_calls=response.tool_calls),
+                        finish_reason=finish_reason
+                    )
+                ]
+            )
+            yield serialize_chunk(response_chunk)
+            return
+        
+        # Stream the response token by token. Prepare prompt and send start chunk
+        (token_ids, tools_schema) = self.prepare_input(request)
+        stream_id = f"chatcmpl-{uuid.uuid4()}"
+        msg_index = 0
+        response_chunk = CompletionsChunk(
+            id=stream_id,
+            object="chat.completion.chunk", 
+            created=time.time(),
+            model=self.name,
+            choices=[
+                ChunkChoice(
+                    index=msg_index,
+                    delta=ChunkDelta(role="assistant", content=""),
+                    finish_reason=None
+                )
+            ]
+        )
+
+        msg_index = msg_index + 1
+        
+        yield serialize_chunk(response_chunk)
+
+        response_generator = self.response_generator(token_ids, tools_schema)
+        
+        state = GenerationState.TEXT
+        current_response = ""
+
+        for response_token in response_generator:
+            current_response += response_token
+
+            if self.tool_parser:
+                # We need to consider tools
+                if state == GenerationState.TEXT:
+                    # Check if tool call is detected
+                    if current_response.startswith(self.tool_parser.tool_start_tag):
+                        # Detected start of tool call
+                        state = GenerationState.TOOL_CALL
+                        # Tool call tag should not be added to the response
+                        current_response = current_response.removeprefix(self.tool_parser.tool_start_tag)
+                    elif current_response not in self.tool_parser.tool_start_tag:
+                        # Current response cannot be start of a tool call, so stream response as text
+                        yield flush_chunk(current_response, msg_index)
+                        msg_index += 1
+                        current_response = ""
+                
+                if state == GenerationState.TOOL_CALL:
+                    if current_response.endswith(self.tool_parser.tool_end_tag):
+                        # Detected end of tool call. We should stream the full tool_call and ignore rest of the output.
+                        current_response = current_response.removesuffix(self.tool_parser.tool_end_tag)
+                        state = GenerationState.COMPLETED_TOOL_CALL
+                        yield flush_chunk(current_response, msg_index, tool_call=True)
+                        msg_index += 1
+                        current_response = ""
+                        # Tool call tag should not be added to the response
+                        current_response = ""
+            else:
+                # No tools case. Simply stream tokens
+                yield flush_chunk(current_response, msg_index)
+                msg_index += 1
+                current_response = ""
+
+        # Send final response chunk to indicate generation is complete
+        finish_reason = "tool_calls" if state == GenerationState.COMPLETED_TOOL_CALL else "stop"
+        response_chunk = CompletionsChunk(
+            id=stream_id,
+            object="chat.completion.chunk",
+            created=time.time(),
+            model=self.name,
+            choices=[
+                ChunkChoice(
+                    index=msg_index,
+                    delta=ChunkDelta(),
+                    finish_reason=finish_reason
+                )
+            ]
+        )
+        yield serialize_chunk(response_chunk)
+
+    #TODO
+    def get_performance(self) -> dict:
+        logger.warning("Performance metrics not implemented for Optimum-Ara (HF) LLM engine")
+        return {}
+    
     def get_default_params(self, post_processing_approach: str) -> LLMParams:
-        pass
+        """
+        Get default parameters for the LLM based on the specified post-processing approach.
+        
+        Args:
+            post_processing_approach (str): The generation approach ("sampling" or "greedy")
+            
+        Returns:
+            dict[str, int | float | str]: Dictionary containing generation parameters including
+                temperature, top_k, top_p, and other model configuration settings
+        """
+
+        # Default to Greedy
+        temperature = 0
+        top_k = 0
+        top_p = 0.0
+
+        if post_processing_approach == "sampling":
+            temperature = 0.2
+            top_k = 40
+            top_p = 0.9
+        elif post_processing_approach == "greedy":
+            temperature = 0
+            top_k = 0
+            top_p = 0.0
+        
+        params = LLMParams(temperature=temperature,
+                           top_k=top_k,
+                           top_p=top_p)
+
+        return params
+    
+    def update_params(self, request: LLMParamsRequest) -> int:
+        if request.post_processing_strategy:
+            self.llmParams = self.get_default_params(request.post_processing_strategy)
+        elif request.params:
+            try:
+                self.llmParams.update(**request.params)
+            except Exception as e:
+                logger.error(e)
+                raise ValueError("Invalid LLMParamsRequest: Invalid params provided")
+        else:
+            raise ValueError("Invalid LLMParamsRequest: No post-processing strategy or params provided")
+        
+        self._update_generation_config()
+
+        return 0
 
     @property
     def ready(self) -> bool:

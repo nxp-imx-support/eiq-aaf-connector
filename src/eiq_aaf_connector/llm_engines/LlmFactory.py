@@ -9,7 +9,6 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from .TextLlm import TextLlm
 from .HfLlm import HfLlm
 from .Llm import Llm
 from .QwenVL import QwenVL
@@ -21,8 +20,7 @@ logger = get_logger(__name__)
 class LlmFactory:
     __typesMapping: dict[str, type[Llm]] = {
         # Currently only supports text model
-        "text": TextLlm,
-        "hf": HfLlm,
+        "text": HfLlm,
         "qwen_vl": QwenVL,
     }
 
