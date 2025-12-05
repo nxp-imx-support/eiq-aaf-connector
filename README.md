@@ -93,3 +93,22 @@ curl -H 'Content-Type: application/json' -d '{ "model":"qwen2_5-7b-rotated","mes
 ```
 
 3. You can navigate to the UI documentation at http://0.0.0.0:8000/docs to interact with the API endpoints and test different requests.
+
+
+## Feature Matrix
+
+| Feature | TextLLM | Qwen2.5-VL |
+|---------|---------|------------|
+| Tool Calling* | ✅ | ❌ |
+| Token Streaming | ✅ | ✅ |
+| Auto Prompt Truncation** | ✅ | ❌ |
+| Structured Output | ✅ | ❌ |
+| Guided Generation for Tool Calling | ✅ | ❌ |
+| Prompt Caching* | ✅ | ❌ |
+| Video Input | ❌ | ✅ |
+| Conversation Context | ✅ | ✅ |
+| System Prompt | ✅ | ✅ |
+
+*Note: Feature availability may depend on model configuration and capabilities.
+
+**Auto Prompt Truncation automatically drops old messages when conversation exceeds max_prompt_size.

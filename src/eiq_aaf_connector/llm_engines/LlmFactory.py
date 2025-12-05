@@ -12,6 +12,7 @@
 from .TextLlm import TextLlm
 from .HfLlm import HfLlm
 from .Llm import Llm
+from .QwenVL import QwenVL
 
 from ..config.LoggerConfig import get_logger
 
@@ -21,7 +22,8 @@ class LlmFactory:
     __typesMapping: dict[str, type[Llm]] = {
         # Currently only supports text model
         "text": TextLlm,
-        "hf": HfLlm
+        "hf": HfLlm,
+        "qwen_vl": QwenVL,
     }
 
     @staticmethod

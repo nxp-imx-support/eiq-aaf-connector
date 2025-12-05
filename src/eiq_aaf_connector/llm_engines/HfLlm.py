@@ -227,7 +227,7 @@ class HfLlm(Llm):
             str: Decoded token strings as they are generated
         """
         # Create custom logits processor if tools are involved
-        logger.debug("generation_config:", self.generation_config)
+        logger.debug("generation_config: %s", self.generation_config)
         custom_processor = self._create_tool_logits_processor(tools_schema) if tools_schema else None
         
         streamer = TextIteratorStreamer(self.tokenizer, skip_special_tokens=True)
@@ -248,7 +248,7 @@ class HfLlm(Llm):
 
         # Yield tokens as they become available
         for text_token in streamer:
-            logger.debug(text_token, end='', flush=True)
+            logger.debug(text_token)
             yield text_token
         
         thread.join()

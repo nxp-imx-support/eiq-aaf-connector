@@ -407,7 +407,7 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
             is_first_token (bool): Whether this is the first token generation.
         
         Returns:
-            np.ndarray: Next tokens (shape: [num_tokens]).
+            np.ndarray: Next tokens as int32 (shape: [num_tokens]).
         """
         vocab_size = self.model._model.llm_params.contents.vocab_size
         if is_first_token:
@@ -416,23 +416,22 @@ class AraModelForCausalLM(AraModel, GenerationMixin):
                 # Case: device returned logits
                 raw_logits = output_array[:vocab_size].copy()
                 processed_logits = self._apply_logit_processing(input_ids, raw_logits)
-                next_tokens = np.argmax(processed_logits, axis=-1, keepdims=True)
+                next_tokens = np.argmax(processed_logits, axis=-1, keepdims=True).astype(np.int32)
                 return next_tokens
             else:
                 # Case: device returned tokens
-                return output_array[:num_valid_tokens].copy()
+                return output_array[:num_valid_tokens].copy().astype(np.int32)
         else:
             # For next tokens, check target_token_post_mcp
             if generation_config.ara.target_token_post_mcp == 0:
                 # Case: device returned logits
                 raw_logits = output_array[:vocab_size].copy()
                 processed_logits = self._apply_logit_processing(input_ids, raw_logits)
-                next_tokens = np.argmax(processed_logits, axis=-1, keepdims=True)
+                next_tokens = np.argmax(processed_logits, axis=-1, keepdims=True).astype(np.int32)
                 return next_tokens
             else:
                 # Case: device returned tokens
-                return output_array[:num_valid_tokens].copy()
-        
+                return output_array[:num_valid_tokens].copy().astype(np.int32)
     def _ensure_generation_operators(self, generation_config: Optional[AraGenerationConfig] = None) -> None:
         """
         Ensure self.logits_processor and self.stopping_criteria are set up

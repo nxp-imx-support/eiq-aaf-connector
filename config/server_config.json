@@ -35,6 +35,22 @@
             "tool_calling": "native",
             "max_prompt_size": 2047,
             "enabled": false
+        },
+        {
+            "name": "qwen2_5-vl-7b",
+            "description": "Qwen2.5-VL 7B instance with vision and language capabilities.",
+            "type": "qwen_vl",
+            "tool_calling": "no",
+            "max_prompt_size": 2047,
+            "enabled": false
+        },
+        {
+            "name": "qwen2_5-vl-3b",
+            "description": "Qwen2.5-VL 3B instance with vision and language capabilities.",
+            "type": "qwen_vl",
+            "tool_calling": "no",
+            "max_prompt_size": 2047,
+            "enabled": false
         }
     ]
 }

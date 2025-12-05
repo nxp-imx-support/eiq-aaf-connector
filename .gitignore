@@ -4,3 +4,6 @@
 local_cache/
 
 .env
+
+latest_response.json
+utils/

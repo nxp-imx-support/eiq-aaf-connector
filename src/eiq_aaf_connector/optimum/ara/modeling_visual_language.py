@@ -403,6 +403,7 @@ class AraModelForVisualCausalLM(AraModelForCausalLM):
             + generation_config.pad_token_id * (1 - unfinished_sequences)
         )
         # Update input token IDs for next iteration
+        next_tokens = next_tokens.astype(np.int64)
 
         self.input_token_ids = np.concatenate([
             self.input_token_ids.astype(np.int64),

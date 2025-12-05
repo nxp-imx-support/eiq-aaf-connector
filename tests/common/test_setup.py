@@ -3,7 +3,11 @@ from src.eiq_aaf_connector.models.models import *
 TEST_CONFIG_FILE        = "config/server_config.json"
 TEST_MODEL_NAME         = "qwen2_5-7b"
 TEST_TOOL_CALLING_MODES = ["non-native", "native"]
-TEST_MODEL_TYPE         = "hf" 
+TEST_MODEL_TYPE         = "hf"
+
+# Test configuration for QwenVL models
+TEST_QWEN_VL_MODEL_NAME = "qwen2_5-vl-3b"  # Update with your actual model name
+TEST_QWEN_VL_MODEL_TYPE = "qwen_vl"
 
 TEST_TOKENIZER_PATH = "/usr/share/llm/{}/tokenizer".format(TEST_MODEL_NAME)
 

@@ -9,20 +9,52 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from pydantic import BaseModel, ConfigDict, model_validator, Field, field_validator
-from typing import Optional, Any
+from pydantic import BaseModel, ConfigDict, model_validator, Field, field_validator, ValidationInfo
+from typing import Optional, Any, Union, Literal
+from abc import ABC
 
 class ModelInfo(BaseModel):
     id: str
     description: str
     ready: bool
 
+# Content part models for multimodal support
+class ContentPart(BaseModel, ABC):
+    type: str
+
+class TextContentPart(ContentPart):
+    type: Literal["text"] = "text" # type: ignore
+    text: str
+
+class ImageUrl(BaseModel):
+    url: str
+    detail: Literal["low", "high", "auto"] = "auto"
+
+class ImageContentPart(ContentPart):
+    type: Literal["image_url"] = "image_url" # type: ignore
+    image_url: ImageUrl
+
+class VideoUrl(BaseModel):
+    url: str
+
+class VideoContentPart(ContentPart):
+    type: Literal["video_url"] = "video_url" # type: ignore
+    video_url: VideoUrl
+
+# Union type for all content parts
+ContentPartType = Union[TextContentPart, ImageContentPart, VideoContentPart]
+
 class ChatMessage(BaseModel):
     role: str
-    #FIXME: message should contain at least one of the following, but no easy
-    # way to show this in pydantic found for now. JSON Schema has this via "anyOf"
-    content: Optional[str] = None
+    content: Optional[Union[str, list[ContentPartType]]] = None
     tool_calls: Optional[list[dict]] = None
+    
+    @model_validator(mode='after')
+    def validate_content_exists(self):
+        """Ensure at least one of content or tool_calls is provided"""
+        if self.content is None and self.tool_calls is None:
+            raise ValueError("Message must contain at least one of 'content' or 'tool_calls'")
+        return self
 
 class Function(BaseModel):
     name: str
@@ -48,6 +80,32 @@ class ChatRequest(BaseModel):
         if len(messages) == 0:
             raise ValueError("At least one message is required in the chat request")
         return messages
+
+    def set_model_context(self, model_info: ModelInfo):
+        """Set the model context for validation"""
+        self._model_info = model_info
+        return self
+    
+    @model_validator(mode='after')
+    def validate_content_modality(self, info: ValidationInfo):
+        """Validate content format based on model modality"""
+        if isinstance(info.context, dict):
+
+            is_multimodal = info.context.get('modality', "") != "text"
+
+            for message in self.messages:
+                if message.content is None:
+                    continue
+                    
+                # For unimodal models, content must be a string
+                if not is_multimodal:
+                    if not isinstance(message.content, str):
+                        raise ValueError(
+                            f"Unimodal model '{self.model}' requires message content to be a string, "
+                            f"got {type(message.content).__name__}"
+                        )
+        
+        return self
 
 class ChunkDelta(BaseModel):
     role: Optional[str] = None
