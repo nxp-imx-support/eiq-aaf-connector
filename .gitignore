@@ -8,3 +8,5 @@ local_cache/
 latest_response.json
 utils/
 *.egg-info
+
+junit-*

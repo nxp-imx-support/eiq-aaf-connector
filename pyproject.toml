@@ -3,17 +3,13 @@ name = "eiq-aaf-connector"
 version = "2.0.0"
 description = "eIQ AAF Connector - REST-based server for LLM inference on ARA devices"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115.12",
-    "pytest>=8.3.5",
-    "pytest-dependency>=0.6.0",
-    "httpx>=0.28.1",
     "regex==2024.11.6",
     "transformers==4.51.2",
     "jinja2==3.1.6",
     "uvicorn>=0.34.2",
-    "pytest-rerunfailures>=15.1",
     "outlines-core>=0.2.13",
     "torch>=2.9.0",
     "pillow>=12.0.0",
@@ -22,10 +18,25 @@ dependencies = [
     "opencv-python>=4.12.0.88",
 ]
 
-[tool.uv.sources]
-
+[project.optional-dependencies]
+test = [
+    "pytest>=8.3.5",
+    "pytest-dependency>=0.6.0",
+    "pytest-rerunfailures>=15.1",
+    "httpx>=0.28.1",
+    "tox>=4.32.0",
+    "tox-uv>=1.29.0",
+]
 [tool.pytest.ini_options]
 addopts = "-s -v"
+testpaths = ["tests"]
+pythonpath = ["src"]
+env_files = [".env"]
+
+[dependency-groups]
+dev = [
+    "pytest-dotenv>=0.5.2",
+]
 
 [project.scripts]
 connector = "eiq_aaf_connector:main"
