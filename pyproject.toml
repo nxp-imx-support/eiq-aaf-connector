@@ -26,3 +26,6 @@ dependencies = [
 
 [tool.pytest.ini_options]
 addopts = "-s -v"
+
+[project.scripts]
+connector = "eiq_aaf_connector:main"

@@ -21,6 +21,9 @@ logger = get_logger(__name__)
 
 SERVER_CONFIG_PATH = "config/server_config.json"
 
+if not Path(SERVER_CONFIG_PATH).exists():
+    SERVER_CONFIG_PATH = "/usr/share/eiq/aaf_connector/server_config.json"
+
 class ConfigManager:
     """Centralized configuration manager"""
     

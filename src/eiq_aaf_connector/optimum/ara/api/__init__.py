@@ -26,10 +26,14 @@ dvapi_path = Path(sdk_root) / "art" / "linux" / arch / "include" / "dvapi.py"
 if not dvapi_path.exists():
     raise FileNotFoundError(f"dvapi.py not found at {dvapi_path}")
 
-# Dynamically load dvapi.py as optimum.ara.api.dvapi
-spec = importlib.util.spec_from_file_location(
-    "src.eiq_aaf_connector.optimum.ara.api.dvapi", dvapi_path
-)
+# Dynamically determine the module path based on how this package is loaded
+current_module = __name__
+dvapi_module_name = f"{current_module}.dvapi"
+
+# Dynamically load dvapi.py
+spec = importlib.util.spec_from_file_location(dvapi_module_name, dvapi_path)
+if spec is None or spec.loader is None:
+    raise ImportError(f"Failed to load module spec from {dvapi_path}")
 dvapi_module = importlib.util.module_from_spec(spec)
-sys.modules["src.eiq_aaf_connector.optimum.ara.api.dvapi"] = dvapi_module
+sys.modules[dvapi_module_name] = dvapi_module
 spec.loader.exec_module(dvapi_module)
