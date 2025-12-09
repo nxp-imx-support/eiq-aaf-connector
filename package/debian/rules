@@ -1,0 +1,45 @@
+#!/usr/bin/make -f
+
+# See debhelper(7) (uncomment to enable)
+# output every command that modifies files on the build system.
+export DH_VERBOSE = 1
+
+# Enable hardening build flags
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+# Python build variables
+export PYBUILD_NAME = eiq-aaf-connector
+export PYBUILD_DESTDIR_python3 = debian/eiq-aaf-connector
+
+%:
+	dh $@ --with python3 --buildsystem=pybuild
+
+override_dh_auto_build:
+	# Build the Python wheel from the source directory
+	cd ../ && \
+	uv build -o ./build
+
+override_dh_auto_install:
+	# First call the default install
+	dh_auto_install
+
+	# Install the wheel file to the package directory
+	mkdir -p debian/eiq-aaf-connector/usr/share/python-wheels/
+	cp ../build/*.whl debian/eiq-aaf-connector/usr/share/python-wheels/
+
+	# Install configuration files
+	mkdir -p debian/eiq-aaf-connector/usr/share/eiq/aaf_connector
+	cp ../config/server_config.json debian/eiq-aaf-connector/usr/share/eiq/aaf_connector/server_config.json
+
+override_dh_auto_clean:
+	# First call the default clean
+	dh_auto_clean
+
+	# Clean build artifacts
+	rm -rf ../build/
+	rm -rf ../src/*.egg-info/
+
+override_dh_auto_test:
+	# Skip tests for now - can be enabled later if needed
+	@echo "Skipping tests during package build"
+

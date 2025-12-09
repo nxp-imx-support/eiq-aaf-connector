@@ -1,5 +1,9 @@
 # REST-based server for inference on LLMs running on i.MX devices with Kinara NPU
 
+## Building the Package
+
+For instructions on building the Debian package from source, see [BUILD.md](BUILD.md).
+
 ## Prerequisites
 - i.MX 8MP FRDM or i.MX 95 FRDM board
 - imx-image-full lf-6.12.34
@@ -15,7 +19,7 @@ The ARA Runtime SDK must be installed on the board.
 1. Install the deb package
 2. Activate the virtual environment
 ```bash
-source /usr/share/llm/.connector-venv
+source /usr/share/llm/.connector-venv/bin/activate
 ```
 3. Run the connector:
 ```bash
