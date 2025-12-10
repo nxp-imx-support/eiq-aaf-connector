@@ -1,9 +1,10 @@
-# OpenAI Compatible server for LLMs running on i.MX devices with Kinara NPU
+# REST-based server for inference on LLMs running on i.MX devices with Kinara NPU
 
 ## Prerequisites
-Tested on imx-image-full lf-6.6.36 on i.MX 8MP.
+- i.MX 8MP FRDM or i.MX 95 FRDM board
+- imx-image-full lf-6.12.34
 
-The Kinara Runtime SDK and the Kinara LLM Edge Studio must be installed on the board.
+The ARA Runtime SDK must be installed on the board.
 
 *Note:* It is highly recommended to use ssh instead of the serial port when running the uv commands.
 *NOTE for HF-API models:* The DV_TGT_ROOT variable needs to be set to the Kinara SDK installation directory. We suggest using a .env file to set it.
@@ -11,31 +12,36 @@ The Kinara Runtime SDK and the Kinara LLM Edge Studio must be installed on the b
 ## Instructions
 
 ### I. Setup
-1. Clone the repo on the board
-2. Install uv:
+1. Install the deb package
+2. Activate the virtual environment
 ```bash
-python3 -m pip install uv
+source /usr/share/llm/.connector-venv
 ```
-3. Download dependencies:
+3. Run the connector:
 ```bash
-uv sync
+connector
+```
+4. By default, the connector will start on `127.0.0.1:8000`. To be able to run requests from another device, you can use the `--host` flag:
+```bash
+connector --host 0.0.0.0
 ```
 
 ### II. Configuration
 The server uses a JSON configuration file, server_config.json, to define running parameters and models to load.
 The description of the main configuration parameters is as follows:
+The default path of the file is `/usr/share/eiq/aaf_connector/server_config.json`.
 
 | Parameter | Type | Required | Default | Description | Example |
 |-----------|------|----------|---------|-------------|---------|
 | `log_level` | string | Yes | `"INFO"` | Controls server log verbosity | `"DEBUG"`, `"INFO"`, `"WARNING"`, `"ERROR"` |
-| `model_config_path` | string | Yes | - | Template path for model config files (use `{}` for model name) | `"/usr/share/llm/{}/config/kinara_llm_config.json"` |
+| `model_config_path` | string | Yes | - | Template path for model config files (use `{}` for model name) | `/usr/share/llm/{}/` |
 | `model_tokenizer_path` | string | Yes | - | Template path for model tokenizer files (use `{}` for model name) | `"/usr/share/llm/{}/tokenizer"` |
 | `available_models` | array | Yes | - | List of available language models | See Model Parameters below |
 
 Notes:
 1. To capture requests and responses to the /v1/chat/completions endpoint, use DEBUG as the log level. Then, when sending a completion request, the server will log the latest full request and response JSONs to the latest_response.json file in the root of the project. This can be used for analysis and to easily reproduce issues.
 2. Assuming the models are all kept in storage using the same folder structure, the model_config_path and model_tokenizer_path parameters can be used to provide the default template, allowing users to skip the values in the JSON config for each model.The model name will be used to fill in the {} placeholder in the paths.
-3. Currently, only one model is supported at a time. Future versions will support multiple concurrent models. Do not enable more than one model in the configuration. Multiple disabled models, for easy switching between them, are fine.
+3. Multiple models can be enabled and loaded at the same time. The client must specify which model to use in the request. Make sure the ARA2 model has enough memory to load all enabled models.
 
 The model configuration parameters are as follows:
 
@@ -43,7 +49,7 @@ The model configuration parameters are as follows:
 |-----------|------|----------|---------|-------------|--------------|---------|
 | `name` | string | Yes | - | Unique model identifier | Alphanumeric, dots, hyphens, underscores | `"qwen2_5-7b"` |
 | `description` | string | Yes | - | Human-readable model description | Any non-empty string | `"Qwen2.5 7B instance"` |
-| `llm_path` | string | No | `""` | path to the llm config file. If missing, the template in model_config_path will be used. | `"valid_path"`, `""` | `"/usr/share/llm/qwen2_5-7b/config/kinara_llm_config.json"` |
+| `llm_path` | string | No | `""` | path to the llm config file. If missing, the template in model_config_path will be used. | `"valid_path"`, `""` | `"/usr/share/llm/qwen2_5-7b/config.json"` |
 | `tokenizer_path` | string | No | `""` | path to the tokenizer files. If missing, the template in model_tokenizer_path will be used. | `"valid path"`, `""` | `"/usr/share/llm/qwen2_5-7b/tokenizer"` |
 | `type` | string | No | `"text"` | Model functionality type. Only text supported currently. | `"text"` | `"text"` |
 | `tool_calling` | string | No | "none" | Tool calling support level | `"native"`, `"non-native"`, `"none"` | `"native"` |
@@ -63,7 +69,7 @@ Notes:
 ```json
 {
     "log_level": "INFO",
-    "model_config_path": "/usr/share/llm/{}/config/kinara_llm_config.json",
+    "model_config_path": "/usr/share/llm/{}/",
     "model_tokenizer_path": "/usr/share/llm/{}/tokenizer",
 
     "available_models": [
@@ -79,20 +85,14 @@ Notes:
 }
 ```
 
-### III. Running the server
+### III. Sending requests
 
-1. Start the server:
+1. After server init, run the following command to check that the server is working:
 ```bash
-uv run uvicorn src.eiq_aaf_connector.main:app --host 0.0.0.0 --port 8000
-```
-    You can customize the host and port addresses in the above command.
-
-2. After server init, run the following command to check that the server is working:
-```bash
-curl -H 'Content-Type: application/json' -d '{ "model":"qwen2_5-7b-rotated","messages":[{"role":"user", "content":"Who are you?"}]}' -X POST 0.0.0.0:8000/v1/chat/completions
+curl -H 'Content-Type: application/json' -d '{ "model":"qwen2_5-7b","messages":[{"role":"user", "content":"Who are you?"}]}' -X POST 0.0.0.0:8000/v1/chat/completions
 ```
 
-3. You can navigate to the UI documentation at http://0.0.0.0:8000/docs to interact with the API endpoints and test different requests.
+2. You can navigate to the UI documentation at http://0.0.0.0:8000/docs to interact with the API endpoints and test different requests using an OpenAPI interface.
 
 
 ## Feature Matrix

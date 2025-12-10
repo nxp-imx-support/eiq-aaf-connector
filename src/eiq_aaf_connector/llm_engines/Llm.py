@@ -43,7 +43,7 @@ class Llm(ABC):
 
         server_config = config_manager.get_server_config()
         if llm_path == "":
-            llm_path = server_config.hf_model_config_path.format(model_name)
+            llm_path = server_config.model_config_path.format(model_name)
         if tokenizer_path == "":
             tokenizer_path = server_config.model_tokenizer_path.format(model_name)
 
