@@ -10,3 +10,6 @@ utils/
 *.egg-info
 
 junit-*
+build/
+dist/
+.tox/

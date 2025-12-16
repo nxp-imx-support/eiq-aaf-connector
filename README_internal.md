@@ -118,3 +118,26 @@ curl -H 'Content-Type: application/json' -d '{ "model":"qwen2_5-7b","messages":[
 *Note: Feature availability may depend on model configuration and capabilities.
 
 **Auto Prompt Truncation automatically drops old messages when conversation exceeds max_prompt_size.
+
+## TESTING
+To run testing suites, you can use tox or pytest directly, but we recommend using tox.
+
+1. Run all tests and evals:
+```bash
+tox
+```
+
+2. Run source-based tests:
+```bash
+tox -e dev
+```
+
+3. Run tests on built wheel:
+```bash
+tox -e built
+```
+
+4. Run eval suite:
+```bash
+tox -e eval
+```
