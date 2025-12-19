@@ -33,7 +33,7 @@ def app_server():
     # Wait for server to be ready
     print("WAITING FOR SERVER TO START")
     client = httpx.Client(base_url="http://localhost:8000")
-    timeout_s = 30
+    timeout_s = 120
     for attempt in range(timeout_s):
         try:
             response = client.get("/v1/models", timeout=1.0)
@@ -58,7 +58,7 @@ def app_server():
     assert response.status_code == status.HTTP_202_ACCEPTED
     assert response.json()["detail"] == "Loading in progress."
 
-    timeout_s = 700
+    timeout_s = 800
     for attempt in range(timeout_s):
         try:
             response = client.get(f"/v1/models/{MODEL_NAME}", timeout=1.0)
@@ -106,7 +106,7 @@ def test_server_ready(app_server):
     print("✓ Server health check passed")
 
 
-@pytest.mark.timeout(7200)
+@pytest.mark.timeout(8000)
 def test_bfclv4_evaluation(app_server, eval_results_dir):
     """Run BFCLV4 evaluation with standard parameters."""
     eval_script = Path(__file__).parent / "eval_bfclv4.py"

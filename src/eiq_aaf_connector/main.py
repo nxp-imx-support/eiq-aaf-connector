@@ -13,21 +13,9 @@
 from fastapi import FastAPI, HTTPException, BackgroundTasks, status, Response
 from fastapi.responses import StreamingResponse
 
-import numpy as np
-from outlines_core.json_schema import build_regex_from_schema
-from outlines_core import Guide, Index, Vocabulary
-import torch
-from transformers import AutoTokenizer
-
-from .optimum.ara import AraModelForCausalLM, AraGenerationConfig, CustomLogitsProcessor
-from transformers import TextStreamer
-
 import uuid
 import logging
-import json
-import random
-import os
-import sys
+from datetime import datetime
 
 from .llm_engines import *
 from .models.models import *
@@ -94,7 +82,8 @@ async def chat_completions(req: ChatRequest):
     #  Logging request details when logger is set to DEBUG
     if logger.isEnabledFor(logging.DEBUG):
         try:
-            with open("latest_response.json", "w") as f:
+            with open("latest_response.json", "a") as f:
+                f.write(f"\n--- {datetime.now().isoformat()} ---\n")
                 f.write(req.model_dump_json())
                 logger.debug(f"Request logged for model {req.model}")
         except Exception as e:

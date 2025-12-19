@@ -66,6 +66,35 @@ class FunctionSchemaCollection(BaseModel):
         """Create collection from list of FunctionSchema objects"""
         return cls(oneOf=schemas)
     
+    @staticmethod
+    def _add_safety_constraints_to_property(prop_def: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Add safety constraints to array properties with enum items to prevent infinite loops.
+        
+        Args:
+            prop_def: Property definition dictionary
+            
+        Returns:
+            Modified property definition with safety constraints
+        """
+        if prop_def.get("type") == "array":
+            items = prop_def.get("items", {})
+            if "enum" in items:
+                # Add maxItems if not present (prevent infinite loops)
+                if "maxItems" not in prop_def:
+                    prop_def["maxItems"] = len(items["enum"])
+                
+                # Add uniqueItems to prevent duplicates
+                if "uniqueItems" not in prop_def:
+                    prop_def["uniqueItems"] = True
+        
+        # Recursively handle nested objects
+        if prop_def.get("type") == "object" and "properties" in prop_def:
+            for nested_prop_name, nested_prop_def in prop_def["properties"].items():
+                prop_def["properties"][nested_prop_name] = FunctionSchemaCollection._add_safety_constraints_to_property(nested_prop_def)
+        
+        return prop_def
+    
     @classmethod
     def from_openai_format(cls, openai_functions: List[Tool]) -> 'FunctionSchemaCollection':
         """
@@ -80,11 +109,14 @@ class FunctionSchemaCollection(BaseModel):
             
             # Convert parameters properties to PropertySchema objects
             properties_dict = {}
+            arguments_schema = None
             if parameters:
                 try:
                     if parameters["properties"]:
                         for prop_name, prop_def in parameters["properties"].items():
-                            properties_dict[prop_name] = PropertySchema(**prop_def)
+                            # Add safety constraints for arrays with enum items
+                            enhanced_prop_def = cls._add_safety_constraints_to_property(prop_def.copy())
+                            properties_dict[prop_name] = PropertySchema(**enhanced_prop_def)
                 except KeyError:
                     continue
                 
@@ -100,13 +132,14 @@ class FunctionSchemaCollection(BaseModel):
                         required=list(properties_dict.keys())
                     )
             
-            # Create FunctionSchema
-            function_schema = FunctionSchema.create(
-                name=name,
-                arguments_schema=arguments_schema
-            )
-            
-            function_schemas.append(function_schema)
+            if arguments_schema is not None:
+                # Create FunctionSchema
+                function_schema = FunctionSchema.create(
+                    name=name,
+                    arguments_schema=arguments_schema
+                )
+                
+                function_schemas.append(function_schema)
         
         return cls(oneOf=function_schemas)
     
@@ -117,56 +150,3 @@ class FunctionSchemaCollection(BaseModel):
             "oneOf": [schema.model_dump(exclude_none=True) for schema in self.oneOf]
         }
         return json.dumps(schema_dict, indent=2)
-    
-
-# class FunctionSchemaCollection(BaseModel):
-#     """Collection of function schemas with oneOf"""
-#     oneOf: List[FunctionSchema]  # Better type safety!
-
-#     @classmethod
-#     def from_function_schemas(cls, schemas: List[FunctionSchema]):
-#         """Create collection from list of FunctionSchema objects"""
-#         return cls(oneOf=schemas)
-    
-#     @classmethod
-#     def from_openai_format(cls, openai_functions: List[Dict[str, Any]]) -> 'FunctionSchemaCollection':
-#         """
-#         Convert OpenAI function format to FunctionSchemaCollection
-#         """
-#         function_schemas = []
-        
-#         for func_def in openai_functions:
-#             if func_def.get("type") == "function" and "function" in func_def:
-#                 func_info = func_def["function"]
-#                 name = func_info["name"]
-#                 parameters = func_info.get("parameters", {})
-                
-#                 # Convert parameters properties to PropertySchema objects
-#                 properties_dict = {}
-#                 if "properties" in parameters:
-#                     for prop_name, prop_def in parameters["properties"].items():
-#                         properties_dict[prop_name] = PropertySchema(**prop_def)
-                
-#                 # Create ArgumentsSchema
-#                 arguments_schema = ArgumentsSchema(
-#                     properties=properties_dict,
-#                     required=parameters.get("re.quired", None)
-#                 )
-                
-#                 # Create FunctionSchema
-#                 function_schema = FunctionSchema.create(
-#                     name=name,
-#                     arguments_schema=arguments_schema
-#                 )
-                
-#                 function_schemas.append(function_schema)
-        
-#         return cls(oneOf=function_schemas)
-    
-#     def to_json_schema(self) -> str:
-#         """Serialize to JSON Schema string"""
-#         # We need to manually serialize each FunctionSchema to dict
-#         schema_dict = {
-#             "oneOf": [schema.model_dump(exclude_none=True) for schema in self.oneOf]
-#         }
-#         return json.dumps(schema_dict, indent=2)

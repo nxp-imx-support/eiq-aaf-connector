@@ -25,6 +25,44 @@ logger = get_logger(__name__)
 class OutlinesLogitsProcessor(CustomLogitsProcessor):
     """Base class for guided generation logits processors."""
     
+    # Class-level cache for vocabularies, keyed by tokenizer identifier
+    _vocabulary_cache = {}
+    
+    @classmethod
+    def _get_tokenizer_key(cls, tokenizer) -> str:
+        """Generate a unique key for the tokenizer."""
+        #TODO: Find a better way to identify tokenizers
+        return f"{tokenizer.eos_token_id}"
+    
+    @classmethod
+    def _get_or_create_vocabulary(cls, tokenizer) -> tuple[Vocabulary, int]:
+        """
+        Get vocabulary from cache or create it if not present.
+        
+        Returns:
+            Tuple of (Vocabulary object, eos_token_id)
+        """
+        tokenizer_key = cls._get_tokenizer_key(tokenizer)
+        
+        if tokenizer_key not in cls._vocabulary_cache:
+            logger.info(f"Building vocabulary for tokenizer {tokenizer_key}")
+            
+            # Build vocabulary
+            vocab = tokenizer.get_vocab()
+            vocab.pop(tokenizer.eos_token, None)
+            vocab = {tokenizer.decode(v): [v] for _, v in vocab.items()}
+            
+            eos_token_id = tokenizer.eos_token_id
+            vocabulary = Vocabulary(eos_token_id, vocab)
+            
+            # Cache it
+            cls._vocabulary_cache[tokenizer_key] = (vocabulary, eos_token_id)
+            logger.info(f"Vocabulary cached for tokenizer {tokenizer_key}")
+        else:
+            logger.debug(f"Reusing cached vocabulary for tokenizer {tokenizer_key}")
+        
+        return cls._vocabulary_cache[tokenizer_key]
+    
     def __init__(self, tokenizer, schema: Optional[str] = None, regex: Optional[str] = None):
         """
         Initialize the base guided processor.
@@ -40,20 +78,17 @@ class OutlinesLogitsProcessor(CustomLogitsProcessor):
         # Build regex from schema or use provided regex
         if schema is not None:
             self.schema = schema
-            self.regex = build_regex_from_schema(schema)
+            self.regex = build_regex_from_schema(schema, whitespace_pattern=r"[\n\t ]*")
         elif regex is not None:
             self.regex = regex
             self.schema = None
         else:
             raise ValueError("Either schema or regex must be provided")
         
-        # Setup vocabulary
-        vocab = tokenizer.get_vocab()
-        vocab.pop(tokenizer.eos_token, None)
-        vocab = {k: [v] for k, v in vocab.items()}
+        # Get vocabulary from cache (or create and cache it)
+        self.vocabulary, self.eos_token_id = self._get_or_create_vocabulary(tokenizer)
         
-        self.eos_token_id = tokenizer.eos_token_id
-        self.vocabulary = Vocabulary(self.eos_token_id, vocab)
+        # Create index and guide
         self.index = Index(self.regex, self.vocabulary)
         self.guide = Guide(self.index)
         self.allowed_tokens = self.guide.get_tokens()
@@ -73,7 +108,11 @@ class OutlinesLogitsProcessor(CustomLogitsProcessor):
     def select_token(self, scores: np.ndarray) -> np.ndarray:
         """Select token from scores and advance the guide."""
         token = np.argmax(scores, axis=-1, keepdims=True).astype("int32")
-        self.allowed_tokens = self.guide.advance(token[0])
+        try:
+            self.allowed_tokens = self.guide.advance(token[0])
+        except ValueError:
+            logger.warning(f"Token {token[0]} not allowed by guide, selecting EOS token")
+            token = np.array([self.eos_token_id], dtype="int32")
         return token
     
     def __call__(self, input_ids: torch.LongTensor, scores: np.ndarray, new_prompt: bool = False, **kwargs) -> np.ndarray:
