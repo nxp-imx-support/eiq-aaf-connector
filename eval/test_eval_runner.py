@@ -26,8 +26,9 @@ def app_server():
     process = subprocess.Popen(
         ["connector"],
         cwd=project_root,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,  # Changed from PIPE to DEVNULL
+        stderr=subprocess.DEVNULL,   # Changed from PIPE to DEVNULL
+        env={**os.environ, "PYTHONUNBUFFERED": "1"}  # Add unbuffered mode
     )
     
     # Wait for server to be ready
@@ -44,16 +45,15 @@ def app_server():
             time.sleep(1)
     else:
         process.terminate()
-        stdout, stderr = process.communicate(timeout=5)
-        pytest.fail(
-            f"Server failed to start within {timeout_s}s.\n"
-            f"Stdout: {stdout.decode()}\n"
-            f"Stderr: {stderr.decode()}"
-        )
+        pytest.fail(f"Server failed to start within {timeout_s}s.")
     
-    response = client.post("/v1/models",
-                            json=MODEL_LOAD_DATA
-                            )
+    client = httpx.Client(
+        base_url="http://localhost:8000",
+        timeout=httpx.Timeout(300.0, read=300.0),  # 5 min timeout for long operations
+        limits=httpx.Limits(max_keepalive_connections=5, max_connections=10)
+    )
+    
+    response = client.post("/v1/models", json=MODEL_LOAD_DATA)
     print(response.json())
     assert response.status_code == status.HTTP_202_ACCEPTED
     assert response.json()["detail"] == "Loading in progress."
@@ -61,35 +61,31 @@ def app_server():
     timeout_s = 800
     for attempt in range(timeout_s):
         try:
-            response = client.get(f"/v1/models/{MODEL_NAME}", timeout=1.0)
-            if response.status_code == 200:
-                if response.json()["data"]["ready"]:
-                    print(response.json())
-                    print(f"✓ Model loaded after {attempt + 1}s")
-                    break
+            response = client.get(f"/v1/models/{MODEL_NAME}", timeout=5.0)
+            if response.status_code == 200 and response.json()["data"]["ready"]:
+                print(f"✓ Model loaded after {attempt + 1}s")
+                break
+            if attempt % 30 == 0:  # Progress update every 30 seconds
+                print(f"Still waiting for model... ({attempt}s elapsed)")
             time.sleep(1)
-        except (httpx.ConnectError, httpx.TimeoutException):
+        except (httpx.ConnectError, httpx.TimeoutException) as e:
+            print(f"Connection error at {attempt}s: {e}")
             time.sleep(1)
     else:
         process.terminate()
-        stdout, stderr = process.communicate(timeout=5)
-        pytest.fail(
-            f"Server failed to start within {timeout_s}s.\n"
-            f"Stdout: {stdout.decode()}\n"
-            f"Stderr: {stderr.decode()}"
-        )
+        pytest.fail(f"Model failed to load within {timeout_s}s.")
     
     yield client
     
     # Cleanup
     print("\n✓ Shutting down server...")
+    client.close()
     process.terminate()
     try:
         process.wait(timeout=10)
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait()
-    client.close()
 
 
 @pytest.fixture(scope="module")
@@ -106,7 +102,7 @@ def test_server_ready(app_server):
     print("✓ Server health check passed")
 
 
-@pytest.mark.timeout(8000)
+@pytest.mark.timeout(7200)  # Match the command-line timeout
 def test_bfclv4_evaluation(app_server, eval_results_dir):
     """Run BFCLV4 evaluation with standard parameters."""
     eval_script = Path(__file__).parent / "eval_bfclv4.py"

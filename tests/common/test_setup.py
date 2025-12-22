@@ -1,17 +1,18 @@
+import os
 from src.eiq_aaf_connector.models.models import *
 
-TEST_CONFIG_FILE        = "config/server_config.json"
-TEST_MODEL_NAME         = "qwen2_5-7b"
-TEST_TOOL_CALLING_MODES = ["non-native", "native"]
-TEST_MODEL_TYPE         = "text"
+TEST_CONFIG_FILE = "config/server_config.json"
 
-# Test configuration for QwenVL models
-TEST_QWEN_VL_MODEL_NAME = "qwen2_5-vl-3b"  # Update with your actual model name
+TEST_MODEL_NAME = os.getenv("TEST_MODEL_NAME", "qwen2_5-7b")
+TEST_QWEN_VL_MODEL_NAME = os.getenv("TEST_QWEN_VL_MODEL_NAME", "qwen2_5-vl-3b")
+
+TEST_TOOL_CALLING_MODES = ["non-native", "native"]
+TEST_MODEL_TYPE = "text"
 TEST_QWEN_VL_MODEL_TYPE = "qwen_vl"
 SUPPORTS_VIDEO = True
 SUPPORTS_IMAGE = False
 
-TEST_TOKENIZER_PATH = "/usr/share/llm/{}/tokenizer".format(TEST_MODEL_NAME)
+TEST_TOKENIZER_PATH = f"/usr/share/llm/{TEST_MODEL_NAME}/tokenizer"
 
 TEST_MESSAGE = ChatMessage(
     role="user",
@@ -65,3 +66,11 @@ TEST_TOOL_TIME = Tool(function=Function(
         "required": ["city"]
     }
 ))
+
+# Optional: Print configuration for debugging
+def print_test_config():
+    """Print current test configuration (useful for debugging in CI)"""
+    print(f"Test Configuration:")
+    print(f"  TEST_MODEL_NAME: {TEST_MODEL_NAME}")
+    print(f"  TEST_QWEN_VL_MODEL_NAME: {TEST_QWEN_VL_MODEL_NAME}")
+    print(f"  TEST_TOKENIZER_PATH: {TEST_TOKENIZER_PATH}")
