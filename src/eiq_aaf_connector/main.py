@@ -23,6 +23,7 @@ from .models.function_schema_models import *
 from .model_manager.ModelManager import *
 from .config.LoggerConfig import LoggerConfig
 from .config.ConfigManager import config_manager
+from .benchmark.guidedgen_bench import benchmark_guided_generation
 
 # Initialize logging early
 LoggerConfig.initialize()
@@ -162,3 +163,20 @@ async def get_model_params(model_name: str):
     params["max_prompt_size"] = model.max_prompt_size
 
     return params
+
+@app.post("/bench/guided_gen_perf")
+async def test_outlines_perf(req: ChatRequest):
+    """
+    Test endpoint to measure Outlines guided generation performance. Accepts identical request format as chat completions.
+    
+    Runs 10 iterations of the benchmark, each performing:
+    - Converting OpenAI tools to Outlines schema
+    - Creating vocabulary
+    - Building regex from schema
+    - Creating Index
+    - Running 100 guide advances with random tokens
+    
+    Reports average values across all runs.
+    """
+
+    return benchmark_guided_generation(req)

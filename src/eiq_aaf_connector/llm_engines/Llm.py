@@ -47,6 +47,7 @@ class Llm(ABC):
         if tokenizer_path == "":
             tokenizer_path = server_config.model_tokenizer_path.format(model_name)
 
+        self.use_tools_gg = server_config.use_tool_guided_generation
         self.model_path = llm_path
         
         self.tokenizer = AutoTokenizer.from_pretrained(os.path.realpath(tokenizer_path))
@@ -102,7 +103,7 @@ class Llm(ABC):
         if not self.tool_parser or not tools_schema:
             return None
         
-        if self.tool_parser and tools_schema:
+        if self.tool_parser and tools_schema and self.use_tools_gg:
             return ToolsLogitsProcessor(
                 self.tool_parser.tool_start_tag,
                 self.tokenizer,

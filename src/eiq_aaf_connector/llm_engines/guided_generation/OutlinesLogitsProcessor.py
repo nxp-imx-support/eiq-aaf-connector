@@ -10,6 +10,7 @@
 #
 
 from typing import Optional
+from functools import lru_cache
 
 import numpy as np
 import torch
@@ -63,6 +64,26 @@ class OutlinesLogitsProcessor(CustomLogitsProcessor):
         
         return cls._vocabulary_cache[tokenizer_key]
     
+    @classmethod
+    @lru_cache(maxsize=128)
+    def _get_or_create_index(cls, regex: str, tokenizer_key: str) -> Index:
+        """
+        Get Index from cache or create it if not present.
+        Uses LRU cache with both regex and tokenizer_key as hashable arguments.
+        
+        Args:
+            regex: The regex pattern
+            tokenizer_key: The tokenizer identifier
+            
+        Returns:
+            Index object
+        """
+        logger.info(f"Building Index for regex pattern and tokenizer {tokenizer_key}")
+        vocabulary, _ = cls._vocabulary_cache[tokenizer_key]
+        index = Index(regex, vocabulary)
+        logger.info(f"Index created and cached")
+        return index
+    
     def __init__(self, tokenizer, schema: Optional[str] = None, regex: Optional[str] = None):
         """
         Initialize the base guided processor.
@@ -88,8 +109,13 @@ class OutlinesLogitsProcessor(CustomLogitsProcessor):
         # Get vocabulary from cache (or create and cache it)
         self.vocabulary, self.eos_token_id = self._get_or_create_vocabulary(tokenizer)
         
-        # Create index and guide
-        self.index = Index(self.regex, self.vocabulary)
+        # Get tokenizer key
+        tokenizer_key = self._get_tokenizer_key(tokenizer)
+        
+        # Get Index from cache (or create and cache it)
+        self.index = self._get_or_create_index(self.regex, tokenizer_key)
+        
+        # Create guide (always new per processor instance)
         self.guide = Guide(self.index)
         self.allowed_tokens = self.guide.get_tokens()
     
@@ -101,9 +127,16 @@ class OutlinesLogitsProcessor(CustomLogitsProcessor):
     def apply_mask(self, scores: np.ndarray) -> np.ndarray:
         """Apply mask to scores based on allowed tokens."""
         masked_scores = np.full_like(scores, -np.inf)
-        for token_id in self.allowed_tokens:
-            masked_scores[token_id] = scores[token_id]
-        return masked_scores
+        
+        # Convert allowed_tokens to numpy array if it isn't already
+        if not isinstance(self.allowed_tokens, np.ndarray):
+            allowed_array = np.array(list(self.allowed_tokens), dtype=np.int32)
+        else:
+            allowed_array = self.allowed_tokens
+        
+        # For-loop replaced by a vectorized assignment
+        masked_scores[allowed_array] = scores[allowed_array]
+        return masked_scores 
     
     def select_token(self, scores: np.ndarray) -> np.ndarray:
         """Select token from scores and advance the guide."""

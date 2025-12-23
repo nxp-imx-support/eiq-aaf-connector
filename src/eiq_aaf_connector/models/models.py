@@ -150,6 +150,7 @@ class ServerConfig(BaseModel):
     model_config_path: str
     model_tokenizer_path: str
     log_level: str
+    use_tool_guided_generation: bool = False
     available_models: list[LlmConfig]
     
 class LLMParams(BaseModel):

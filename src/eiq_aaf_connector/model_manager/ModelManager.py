@@ -35,17 +35,6 @@ class ModelManager:
         
         available_models = config_manager.get_server_config().available_models
         self.initialize_models(available_models)
-
-    def __load_server_config(self, path: str) -> Optional[ServerConfig]:
-        try:
-            with open(path, 'r') as config_file:
-                json_data = config_file.read()
-                server_config = ServerConfig.model_validate_json(json_data)
-                return server_config
-        except FileNotFoundError:
-            logger.error(f"ERROR: File not found at {path}")
-        except ValidationError as e:
-            logger.error(e)
     
     def initialize_models(self, available_models: list[LlmConfig]):
         for model_config in available_models:

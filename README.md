@@ -40,6 +40,7 @@ The default path of the file is `/usr/share/eiq/aaf_connector/server_config.json
 | `log_level` | string | Yes | `"INFO"` | Controls server log verbosity | `"DEBUG"`, `"INFO"`, `"WARNING"`, `"ERROR"` |
 | `model_config_path` | string | Yes | - | Template path for model config files (use `{}` for model name) | `/usr/share/llm/{}/` |
 | `model_tokenizer_path` | string | Yes | - | Template path for model tokenizer files (use `{}` for model name) | `"/usr/share/llm/{}/tokenizer"` |
+| `use_tool_guided_generation` | boolean | No | `false` | Enable guided generation for tool calling | `true`, `false` |
 | `available_models` | array | Yes | - | List of available language models | See Model Parameters below |
 
 Notes:
@@ -55,8 +56,8 @@ The model configuration parameters are as follows:
 | `description` | string | Yes | - | Human-readable model description | Any non-empty string | `"Qwen2.5 7B instance"` |
 | `llm_path` | string | No | `""` | path to the llm config file. If missing, the template in model_config_path will be used. | `"valid_path"`, `""` | `"/usr/share/llm/qwen2_5-7b/config.json"` |
 | `tokenizer_path` | string | No | `""` | path to the tokenizer files. If missing, the template in model_tokenizer_path will be used. | `"valid path"`, `""` | `"/usr/share/llm/qwen2_5-7b/tokenizer"` |
-| `type` | string | No | `"text"` | Model functionality type. Only text supported currently. | `"text"` | `"text"` |
-| `tool_calling` | string | No | "none" | Tool calling support level | `"native"`, `"non-native"`, `"none"` | `"native"` |
+| `type` | string | No | `"text"` | Model functionality type | `"text"`, `"qwen_vl"` | `"text"` |
+| `tool_calling` | string | No | "no" | Tool calling support level | `"native"`, `"non-native"`, `"no"` | `"native"` |
 | `max_prompt_size` | integer | No | `2047` | Maximum input prompt size in tokens | 1 - 1,000,000 | `2047` |
 | `enabled` | boolean | No | `false` | Whether model will be loaded on startup | `true`, `false` | `true` |
 
@@ -98,6 +99,12 @@ curl -H 'Content-Type: application/json' -d '{ "model":"qwen2_5-7b","messages":[
 
 2. You can navigate to the UI documentation at http://0.0.0.0:8000/docs to interact with the API endpoints and test different requests using an OpenAPI interface.
 
+#### IV. Guided Generation Notes
+- For models with `use_tool_guided_generation` enabled, the server will use constrained decoding to ensure tool calls follow the expected JSON schema, provided by the "tools" object in the request. This improves reliability when the model supports native tool calling.
+- Guided Generation will only become active after the model has generated its special tool calling token. (i.e. <tool_call> for Qwen 2.5 models) Until then, generation proceeds normally without constraints.
+- If the model has issues generating the tool calling token, one can try using Prompt Engineering techniques to encourage the model to start its tool calls with the expected token.
+- Converting the tool schema to the State Machine used in Guided Generation is a computationally intensive process which may take a significant amount of time, depending on the number of tools and their complexity. After the schema is converted, it is cached for subsequent requests, which results in much reduced overhead.
+- To help decide if Guided Generation overhead is appropiate for a particular use case, the Connector provides a dedicated benchmark endpoint in POST /bench/guided_gen_perf. Its syntax is identical to the chat/completions endpoint, but it will only run the Guided Generation process without a model (by choosing random tokens), and will return timing information for schema conversion and per-token constraint generation across multiple runs. This endpoint does not use caching, so it will always measure the full overhead.
 
 ## Feature Matrix
 
