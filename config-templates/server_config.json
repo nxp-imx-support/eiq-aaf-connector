@@ -5,6 +5,16 @@
     "model_tokenizer_path": "/usr/share/llm/{}/tokenizer",
     "use_tool_guided_generation": true,
 
+    "semantic_cache": {
+        "enabled": false,
+        "similarity_threshold": 0.85,
+        "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+        "max_cache_size": 1000,
+        "max_size_percentage_trigger": 0.95,
+        "eviction_percentage": 0.1,
+        "similarity_metric": "cosine"
+    },
+
     "available_models": [
         {
             "name": "llama-3-llava-next-8b",

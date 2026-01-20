@@ -19,6 +19,7 @@ dependencies = [
     "soundfile>=0.13.1",
     "librosa>=0.11.0",
     "optimum-ara>=2.0",
+    "sentence-transformers>=5.2.0",
 ]
 
 [project.optional-dependencies]

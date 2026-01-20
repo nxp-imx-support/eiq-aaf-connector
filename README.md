@@ -42,6 +42,7 @@ The default path of the file is `/usr/share/eiq/aaf_connector/server_config.json
 | `model_tokenizer_path` | string | Yes | - | Template path for model tokenizer files (use `{}` for model name) | `"/usr/share/llm/{}/tokenizer"` |
 | `use_tool_guided_generation` | boolean | No | `false` | Enable guided generation for tool calling | `true`, `false` |
 | `available_models` | array | Yes | - | List of available language models | See Model Parameters below |
+| `semantic_cache` | array | No | - | Controls semantic prompt caching | See Semantic Cache Parameters below |
 
 Notes:
 1. To capture requests and responses to the /v1/chat/completions endpoint, use DEBUG as the log level. Then, when sending a completion request, the server will log the latest full request and response JSONs to the latest_response.json file in the root of the project. This can be used for analysis and to easily reproduce issues.
@@ -60,6 +61,20 @@ The model configuration parameters are as follows:
 | `tool_calling` | string | No | "no" | Tool calling support level | `"native"`, `"non-native"`, `"no"` | `"native"` |
 | `max_prompt_size` | integer | No | `2047` | Maximum input prompt size in tokens | 1 - 1,000,000 | `2047` |
 | `enabled` | boolean | No | `false` | Whether model will be loaded on startup | `true`, `false` | `true` |
+
+
+The semantic cache configuration parameters are as follows:
+
+| Parameter | Type | Required | Default | Description | Valid Values | Example |
+|-----------|------|----------|---------|-------------|--------------|---------|
+| `enabled` | boolean | No | `false` | Enable semantic caching | `true`, `false` | `false` |
+| `similarity_threshold` | float | No | `0.85` | Similarity threshold for cache hits | 0.0 - 1.0 (inclusive) | `0.85` |
+| `embedding_model` | string | No | `"sentence-transformers/all-MiniLM-L6-v2"` | Model to use for generating embeddings | Valid HuggingFace model path | `"sentence-transformers/all-MiniLM-L6-v2"` |
+| `max_cache_size` | integer | No | `1000` | Maximum number of cached entries | ≥ 1 | `1000` |
+| `max_size_percentage_trigger` | float | No | `0.95` | Percentage of max_size that triggers eviction | 0.0 - 1.0 (inclusive) | `0.95` |
+| `eviction_percentage` | float | No | `0.1` | Percentage of max_size to evict when max_size_percentage_trigger is reached | 0.0 - 1.0 (inclusive) | `0.1` |
+| `similarity_metric` | string | No | `"cosine"` | Similarity metric for comparing embeddings | `"cosine"`, `"euclidean"`, `"dot_product"` | `"cosine"` |
+
 
 Notes:
 1. The possible values for `tool_calling` have the following significance:
@@ -119,6 +134,7 @@ curl -H 'Content-Type: application/json' -d '{ "model":"qwen2_5-7b","messages":[
 | Video Input | ❌ | ✅ |
 | Conversation Context | ✅ | ✅ |
 | System Prompt | ✅ | ✅ |
+| Semantic Prompt Caching | ✅ | ❌ |
 
 *Note: Feature availability may depend on model configuration and capabilities.
 

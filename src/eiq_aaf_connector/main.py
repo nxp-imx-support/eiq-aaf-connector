@@ -9,10 +9,11 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-
 from fastapi import FastAPI, HTTPException, BackgroundTasks, status, Response
 from fastapi.responses import StreamingResponse
 
+from typing import Optional
+import time
 import uuid
 import logging
 from datetime import datetime
@@ -25,12 +26,22 @@ from .config.LoggerConfig import LoggerConfig
 from .config.ConfigManager import config_manager
 from .benchmark.guidedgen_bench import benchmark_guided_generation
 
+from .semantic_caching.cache_orchestrator import semantic_cache_orchestrator
+
 # Initialize logging early
 LoggerConfig.initialize()
 
 model_manager = ModelManager()
-LoggerConfig.set_level(config_manager.get_server_config().log_level)
+server_config = config_manager.get_server_config()
+LoggerConfig.set_level(server_config.log_level)
 logger = get_logger(__name__)
+
+# Initialize semantic cache from server config
+if server_config.semantic_cache:
+    semantic_cache_orchestrator.initialize(server_config.semantic_cache)
+else:
+    # Initialize with disabled cache if not configured
+    semantic_cache_orchestrator.initialize(SemanticCacheConfig(enabled=False))
 
 app = FastAPI(title="NXP Agentic Framework OpenAI-compatible Connector")
 
@@ -77,10 +88,12 @@ async def remove_model(model_name: str):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                                 detail="Model not found.")
 
+
 @app.post("/v1/chat/completions", response_model=ChatResponse)
 async def chat_completions(req: ChatRequest):
+    start_time = time.time()
 
-    #  Logging request details when logger is set to DEBUG
+    # Logging request details when logger is set to DEBUG
     if logger.isEnabledFor(logging.DEBUG):
         try:
             with open("latest_response.json", "a") as f:
@@ -98,6 +111,21 @@ async def chat_completions(req: ChatRequest):
     if not model.ready:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                             detail="Model is loading. Try again later.")
+
+    # Attempt to get cached response (in case cache is enabled)
+    cached_response = None
+    if model.supports_semantic_cache:
+        cached_response = semantic_cache_orchestrator.try_get_cached_response(
+            messages=req.messages,
+            model_name=req.model,
+            is_streaming=req.stream
+        )
+    else:
+        logger.debug(f"Semantic cache not supported for model {req.model} (VLM or other non-text-only model)")
+
+    if cached_response:
+        return cached_response
+
     try:
         if req.stream:
             # If streaming is requested, return a streaming response
@@ -106,7 +134,24 @@ async def chat_completions(req: ChatRequest):
                 media_type="text/event-stream"
             )
         else:
+            inference_start = time.time()
             response = model.get_full_response(req)
+            inference_time = (time.time() - inference_start) * 1000
+            total_latency = (time.time() - start_time) * 1000
+
+            # Cache the response (in case cache is enabled)
+            if model.supports_semantic_cache:
+                semantic_cache_orchestrator.cache_response_if_enabled(
+                    messages=req.messages,
+                    response=response,
+                    inference_time_ms=inference_time,
+                    total_latency_ms=total_latency
+                )
+            else:
+                logger.debug(
+                    f"[NO CACHE] Model {req.model} does not support semantic cache. "
+                    f"Inference: {inference_time:.2f}ms, Total: {total_latency:.2f}ms"
+                )
     
         #  Logging response details when logger is set to DEBUG
         if logger.isEnabledFor(logging.DEBUG):
@@ -115,7 +160,7 @@ async def chat_completions(req: ChatRequest):
                     f.write(response.model_dump_json())
                     logger.debug(f"Response logged for model {req.model}")
             except Exception as e:
-                logger.error(f"Failed to log request: {e}")
+                logger.error(f"Failed to log response: {e}")
 
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -129,9 +174,9 @@ async def display_metrics(model_name: str):
         model = model_manager.models[model_name]
     except KeyError:
         raise HTTPException(status_code=404, detail="Model not found.")
- 
+
     response = model.get_performance()
-    
+
     return {model.name: response}
 
 @app.post("/params")
@@ -154,7 +199,7 @@ async def get_model_params(model_name: str):
     except KeyError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail="Model not found.")
-    
+
     params = model.llmParams.model_dump()
     params["max_prompt_size"] = model.max_prompt_size
 
@@ -176,3 +221,199 @@ async def test_outlines_perf(req: ChatRequest):
     """
 
     return benchmark_guided_generation(req)
+
+@app.post("/semantic_cache/save")
+async def save_cache(req: CacheFileRequest):
+    """
+    Save the current cache to a JSON file.
+    
+    The cache will be saved in a portable JSON format that can be loaded later.
+    
+    Args:
+        filepath: Path where the cache will be saved (e.g., "/tmp/cache.json")
+    """
+    if not semantic_cache_orchestrator.is_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cache is not enabled"
+        )
+    
+    try:
+        result = semantic_cache_orchestrator.save_cache(req.filepath)
+        return {
+            "detail": "Cache saved successfully",
+            "stats": result
+        }
+    except Exception as e:
+        logger.error(f"Failed to save cache: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to save cache: {str(e)}"
+        )
+
+@app.post("/semantic_cache/load")
+async def load_cache(req: CacheFileRequest):
+    """
+    Load cache from a JSON file, replacing current cache contents.
+    
+    WARNING: This will flush the current cache state and replace it with
+    the contents of the file. The file must be compatible with the current
+    cache configuration (similarity metric, max_cache_size, etc.).
+    
+    Args:
+        filepath: Path to the cache file (e.g., "/tmp/cache.json")
+    """
+    if not semantic_cache_orchestrator.is_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cache is not enabled"
+        )
+    
+    try:
+        result = semantic_cache_orchestrator.load_cache(req.filepath)
+        return {
+            "detail": "Cache loaded successfully",
+            "stats": result
+        }
+    except FileNotFoundError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(e)
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e)
+        )
+    except Exception as e:
+        logger.error(f"Failed to load cache: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to load cache: {str(e)}"
+        )
+
+@app.get("/semantic_cache/stats")
+async def get_cache_stats():
+    """Get cache statistics."""
+    return semantic_cache_orchestrator.get_stats()
+
+@app.get("/semantic_cache/config")
+async def get_cache_config():
+    """Get current cache configuration."""
+    if not semantic_cache_orchestrator.config:
+        return {"enabled": False}
+    
+    return semantic_cache_orchestrator.config.model_dump()
+
+@app.post("/semantic_cache/config")
+async def update_cache_config(config: SemanticCacheConfig):
+    """Update cache configuration at runtime."""
+    try:
+        semantic_cache_orchestrator.update_config(config)
+        return {
+            "detail": "Cache configuration updated successfully",
+            "config": config.model_dump()
+        }
+    except ValueError as e:
+        logger.warning(f"Invalid cache configuration: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Invalid cache configuration: {str(e)}"
+        )
+    except Exception as e:
+        logger.error(f"Failed to update cache configuration: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to update cache configuration: {str(e)}"
+        )
+
+@app.post("/semantic_cache/clear")
+async def clear_cache():
+    """Clear all cache entries."""
+    if not semantic_cache_orchestrator.is_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cache is not enabled"
+        )
+
+    semantic_cache_orchestrator.clear()
+    return {"detail": "Cache cleared successfully"}
+
+@app.get("/semantic_cache/entries")
+async def list_cache_entries(
+    offset: int = 0,
+    max_entries: int = 100,
+    model_name: Optional[str] = None,
+    with_embedding: bool = False
+):
+    """
+    List cache entries with pagination.
+    
+    Args:
+        offset: Number of entries to skip (default: 0)
+        max_entries: Maximum number of entries to return (default: 100, max: 1000)
+        model_name: Optional filter by model name
+        with_embedding: If True, include embedding vectors (default: False)
+    """
+    if not semantic_cache_orchestrator.is_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cache is not enabled"
+        )
+    
+    try:
+        return semantic_cache_orchestrator.list_cache_entries(offset, max_entries, model_name, with_embedding)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e)
+        )
+
+@app.get("/semantic_cache/entries/{entry_id}")
+async def get_cache_entry(entry_id: int, with_embedding: bool = False):
+    """
+    Get a specific cache entry by ID.
+    
+    Args:
+        entry_id: The ID of the cache entry
+        with_embedding: If True, include the embedding vector (default: False)
+    """
+    if not semantic_cache_orchestrator.is_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cache is not enabled"
+        )
+    
+    entry = semantic_cache_orchestrator.get_cache_entry(entry_id, with_embedding)
+    
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Cache entry with ID {entry_id} not found"
+        )
+    
+    return entry
+
+@app.delete("/semantic_cache/entries/{entry_id}")
+async def delete_cache_entry(entry_id: int):
+    """
+    Delete a specific cache entry by ID.
+    
+    Args:
+        entry_id: The ID of the cache entry to delete
+    """
+    if not semantic_cache_orchestrator.is_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cache is not enabled"
+        )
+    
+    success = semantic_cache_orchestrator.delete_cache_entry(entry_id)
+    
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Cache entry with ID {entry_id} not found"
+        )
+    
+    return {"detail": f"Cache entry {entry_id} deleted successfully"}

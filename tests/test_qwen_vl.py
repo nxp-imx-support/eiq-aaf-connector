@@ -703,3 +703,88 @@ def test_greedy_strategy_consistent_output(load_qwen_vl_model, slow_down_tests):
     content2 = response2.json()["choices"][0]["message"]["content"]
     assert content1 == content2
     print(f"Greedy consistent output: {content1}")
+
+###################################################################################################
+###################################### SEMANTIC CACHE TESTS #######################################
+###################################################################################################
+
+def test_semantic_cache_not_supported_for_vlm(load_qwen_vl_model, slow_down_tests):
+    """Test that VLM models do not use semantic cache even when cache is enabled."""
+    # Enable semantic cache
+    enable_response = client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 0.85,
+            "max_cache_size": 1000
+        }
+    )
+    assert enable_response.status_code == status.HTTP_200_OK
+    
+    # Clear cache
+    clear_response = client.post("/semantic_cache/clear")
+    assert clear_response.status_code == status.HTTP_200_OK
+    
+    # Get initial cache stats
+    stats_response = client.get("/semantic_cache/stats")
+    initial_entries = stats_response.json()["n_entries"]
+    assert initial_entries == 0
+    
+    # Make first request with video
+    messages = [{
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "What do you see in this video?"},
+            {"type": "video_url", "video_url": {"url": str(VIDEO_SHORT_PATH)}}
+        ]
+    }]
+    
+    response1 = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MODEL_NAME,
+            "messages": messages
+        }
+    )
+    
+    assert response1.status_code == status.HTTP_200_OK
+    response1_id = response1.json()["id"]
+    response1_content = response1.json()["choices"][0]["message"]["content"]
+    
+    # Verify response is NOT marked as cached
+    assert "-cached" not in response1_id
+    
+    # Verify cache still has 0 entries (VLM should not cache)
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["n_entries"] == 0, "VLM responses should not be cached"
+    
+    # Make second identical request
+    response2 = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MODEL_NAME,
+            "messages": messages
+        }
+    )
+    
+    assert response2.status_code == status.HTTP_200_OK
+    response2_id = response2.json()["id"]
+    response2_content = response2.json()["choices"][0]["message"]["content"]
+    
+    # Verify second response is also NOT marked as cached
+    assert "-cached" not in response2_id
+    
+    # Verify cache still has 0 entries
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["n_entries"] == 0, "VLM responses should not be cached"
+
+    # Disable semantic cache for cleanup
+    disable_response = client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": False,
+            "similarity_threshold": 0.85,
+            "max_cache_size": 1000
+        }
+    )
+    assert disable_response.status_code == status.HTTP_200_OK

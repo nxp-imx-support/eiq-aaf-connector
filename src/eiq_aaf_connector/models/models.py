@@ -144,13 +144,67 @@ class LlmConfig(BaseModel):
     # Currently can't obtain this from kinara-llm. Default value is the one for the Qwen2.5 model.
     max_prompt_size: int = 2047
 
+class SemanticCacheConfig(BaseModel):
+    """Configuration for semantic caching."""
+    
+    enabled: bool = Field(default=False, description="Enable semantic caching")
+    similarity_threshold: float = Field(
+        default=0.85,
+        ge=0.0,
+        le=1.0,
+        description="Similarity threshold for cache hits (0.0-1.0)"
+    )
+    embedding_model: str = Field(
+        default="sentence-transformers/all-MiniLM-L6-v2",
+        description="Model to use for generating embeddings"
+    )
+    max_cache_size: int = Field(
+        default=1000,
+        ge=1,
+        description="Maximum number of cached entries"
+    )
+    max_size_percentage_trigger: float = Field(
+        default=0.95,
+        ge=0.0,
+        le=1.0,
+        description="Percentage of max_size that triggers eviction"
+    )
+    eviction_percentage: float = Field(
+        default=0.1,
+        ge=0.0,
+        le=1.0,
+        description="Percentage of max_size to evict when max_size_percentage_trigger is reached"
+    )
+    similarity_metric: str = Field(
+        default="cosine",
+        description="Similarity metric (cosine, euclidean, dot_product)"
+    )
+
+    @field_validator('similarity_metric')
+    @classmethod
+    def validate_similarity_metric(cls, v: str) -> str:
+        """Validate that similarity_metric is one of the allowed values."""
+        allowed_metrics = {"cosine", "euclidean", "dot_product"}
+        if v not in allowed_metrics:
+            raise ValueError(
+                f"similarity_metric must be one of {allowed_metrics}, got '{v}'"
+            )
+        return v
+    
+class CacheFileRequest(BaseModel):
+    filepath: str
+
 class ServerConfig(BaseModel):
     model_config_path: str
     model_tokenizer_path: str
     log_level: str
     use_tool_guided_generation: bool = False
     available_models: list[LlmConfig]
-    
+    semantic_cache: SemanticCacheConfig = Field(
+        default_factory=lambda: SemanticCacheConfig(enabled=False),
+        description="Semantic cache configuration"
+    )
+
 class LLMParams(BaseModel):
     model_config = ConfigDict(validate_assignment=True)
 
@@ -197,4 +251,3 @@ class LLMParamsRequest(BaseModel):
         if self.post_processing_strategy is None and self.params is None:
             raise ValueError("Either 'post_processing_strategy' or 'params' must be provided")
         return self
-    

@@ -1014,3 +1014,895 @@ def test_streaming_mixed_content_and_tool_calls(load_model):
     # Should have received at least tool calls
     assert len(content_parts) > 0 or len(tool_call_parts) > 0, \
         "Should receive either content or tool calls in response"
+
+###################################################################################################
+###################################### SEMANTIC CACHE TESTS #######################################
+###################################################################################################
+
+def test_semantic_cache_hit_and_miss(load_model):
+    """Test cache hit and miss behavior."""
+    # Enable cache first
+    enable_response = client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 0.85,
+            "max_cache_size": 1000
+        }
+    )
+    assert enable_response.status_code == status.HTTP_200_OK
+    
+    # Clear cache
+    clear_response = client.post("/semantic_cache/clear")
+    assert clear_response.status_code == status.HTTP_200_OK
+    
+    prompt = "What is the capital of France?"
+    
+    # First request - should be a cache miss
+    response1 = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}]
+        }
+    )
+    assert response1.status_code == status.HTTP_200_OK
+    response1_id = response1.json()["id"]
+    
+    # Verify cache now has 1 entry
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["enabled"] == True
+    assert stats_response.json()["n_entries"] == 1
+    
+    # Second request with same prompt - should be a cache hit
+    response2 = client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}]
+        }
+    )
+    assert response2.status_code == status.HTTP_200_OK
+    response2_id = response2.json()["id"]
+    
+    # Verify responses have same content
+    assert response1.json()["choices"][0]["message"]["content"] == \
+           response2.json()["choices"][0]["message"]["content"]
+    
+    # Verify second response is marked as cached
+    assert "-cached" in response2_id
+    
+    # Cache size should still be 1
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["n_entries"] == 1
+
+def test_semantic_cache_clear_success(load_model):
+    """Test clearing cache successfully."""
+    # Enable cache first
+    enable_response = client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 0.85,
+            "max_cache_size": 1000
+        }
+    )
+    assert enable_response.status_code == status.HTTP_200_OK
+    
+    # Make a request to populate cache
+    client.post(
+        "/v1/chat/completions/",
+        json = {
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": "What is 2+2?"}]
+        }
+    )
+    
+    # Verify cache has entries
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["enabled"] == True
+    initial_size = stats_response.json()["n_entries"]
+    assert initial_size > 0
+    
+    # Clear cache
+    response = client.post("/semantic_cache/clear")
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["detail"] == "Cache cleared successfully"
+    
+    # Verify cache is empty
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["n_entries"] == 0
+
+def test_semantic_cache_config_update_threshold(load_model):
+    """Test updating cache configuration - similarity threshold."""
+    from src.eiq_aaf_connector.models.models import SemanticCacheConfig
+    
+    new_config = SemanticCacheConfig(
+        enabled=True,
+        similarity_threshold=0.95,  # Higher threshold
+        embedding_model="sentence-transformers/all-MiniLM-L6-v2",
+        max_cache_size=1000,
+        max_size_percentage_trigger=0.95,
+        eviction_percentage=0.1,
+        similarity_metric="cosine"
+    )
+    
+    response = client.post(
+        "/semantic_cache/config",
+        json = new_config.model_dump()
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["detail"] == "Cache configuration updated successfully"
+    assert response.json()["config"]["similarity_threshold"] == 0.95
+    
+    config_response = client.get("/semantic_cache/config")
+    assert config_response.json()["similarity_threshold"] == 0.95
+
+def test_semantic_cache_config_update_invalid_threshold():
+    """Test that invalid similarity threshold returns 422."""
+    # Send invalid config via API
+    response = client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 1.5,  # Invalid: must be 0.0-1.0
+            "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+            "max_cache_size": 1000,
+            "max_size_percentage_trigger": 0.95,
+            "eviction_percentage": 0.1,
+            "similarity_metric": "cosine"
+        }
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert "similarity_threshold" in str(response.json()["detail"]).lower()
+
+def test_semantic_cache_config_update_invalid_metric():
+    """Test that invalid similarity metric returns 422."""
+    response = client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 0.85,
+            "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+            "max_cache_size": 1000,
+            "max_size_percentage_trigger": 0.95,
+            "eviction_percentage": 0.1,
+            "similarity_metric": "invalid_metric"  # Invalid
+        }
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert "similarity_metric" in str(response.json()["detail"]).lower()
+
+def test_semantic_cache_clear_when_disabled():
+    """Test that clearing cache when disabled returns 400."""
+    # First disable the cache
+    disable_config = {
+        "enabled": False,
+        "similarity_threshold": 0.85,
+        "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+        "max_cache_size": 1000,
+        "max_size_percentage_trigger": 0.95,
+        "eviction_percentage": 0.1,
+        "similarity_metric": "cosine"
+    }
+    
+    config_response = client.post(
+        "/semantic_cache/config",
+        json=disable_config
+    )
+    assert config_response.status_code == status.HTTP_200_OK
+    
+    # Try to clear the disabled cache
+    response = client.post("/semantic_cache/clear")
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert "not enabled" in response.json()["detail"].lower()
+
+@pytest.mark.parametrize("load_model", ["native"], indirect=True)
+def test_semantic_cache_tool_calls(load_model):
+    """Test that tool call responses are properly cached."""
+    # Enable cache
+    client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 0.85,
+            "max_cache_size": 1000
+        }
+    )
+    
+    # Clear cache
+    client.post("/semantic_cache/clear")
+    
+    prompt_messages = [
+        {"role": "system", "content": "You are a helpful assistant with access to tools."},
+        {"role": "user", "content": "What's the weather in San Francisco?"}
+    ]
+    
+    tools = [{
+        "type": "function",
+        "function": {
+            "name": "get_weather",
+            "description": "Get weather for a location",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "location": {"type": "string"}
+                }
+            }
+        }
+    }]
+    
+    # First request - cache miss
+    response1 = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": prompt_messages,
+            "tools": tools
+        }
+    )
+    assert response1.status_code == status.HTTP_200_OK
+    response1_data = response1.json()
+    
+    # Should have tool calls
+    assert response1_data["choices"][0]["message"]["tool_calls"] is not None
+    assert len(response1_data["choices"][0]["message"]["tool_calls"]) > 0
+    
+    # Verify cache has 1 entry
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["enabled"] == True
+    assert stats_response.json()["n_entries"] == 1
+    
+    # Second request - should be cache hit
+    response2 = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": prompt_messages,
+            "tools": tools
+        }
+    )
+    assert response2.status_code == status.HTTP_200_OK
+    response2_data = response2.json()
+    
+    # Verify it's a cached response
+    assert "-cached" in response2_data["id"]
+    
+    # Verify tool calls are preserved
+    assert response2_data["choices"][0]["message"]["tool_calls"] is not None
+    assert response1_data["choices"][0]["message"]["tool_calls"] == \
+           response2_data["choices"][0]["message"]["tool_calls"]
+
+@pytest.mark.parametrize("load_model", ["native"], indirect=True)
+def test_semantic_cache_mixed_content_and_tool_calls(load_model):
+    """Test caching responses with both content and tool calls."""
+    # Enable cache
+    client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 0.85,
+            "max_cache_size": 1000
+        }
+    )
+    
+    # Clear cache
+    client.post("/semantic_cache/clear")
+    
+    prompt_messages = [
+        {"role": "system", "content": "You can provide explanations and call tools."},
+        {"role": "user", "content": "Check the weather in London"}
+    ]
+    
+    tools = [{
+        "type": "function",
+        "function": {
+            "name": "get_weather",
+            "description": "Get weather for a location",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "location": {"type": "string"}
+                }
+            }
+        }
+    }]
+    
+    # First request
+    response1 = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": prompt_messages,
+            "tools": tools
+        }
+    )
+    assert response1.status_code == status.HTTP_200_OK
+    response1_data = response1.json()
+    
+    # Second request - should be cached
+    response2 = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": prompt_messages,
+            "tools": tools
+        }
+    )
+    assert response2.status_code == status.HTTP_200_OK
+    response2_data = response2.json()
+    
+    # Verify it's cached
+    assert "-cached" in response2_data["id"]
+    
+    # Verify responses match
+    assert response1_data["choices"][0]["message"] == \
+           response2_data["choices"][0]["message"]
+    
+def test_list_cache_entries_with_pagination(load_model):
+    """Test listing cache entries with pagination"""
+    # Enable cache
+    client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 0.95,
+            "max_cache_size": 1000
+        }
+    )
+    
+    # Clear cache
+    client.post("/semantic_cache/clear")
+    
+    # Add 5 entries to cache
+    prompts = [
+        "What is the capital of France?",
+        "Explain quantum physics in simple terms.",
+        "Write a poem about mountains.",
+        "How do you make chocolate chip cookies?",
+        "What is the history of the Roman Empire?"
+    ]
+    
+    for prompt in prompts:
+        client.post(
+            "/v1/chat/completions/",
+            json={
+                "model": TEST_MODEL_NAME,
+                "messages": [{"role": "user", "content": prompt}]
+            }
+        )
+    
+    # Verify we have 5 entries
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["n_entries"] == 5
+    
+    # List first 2 entries
+    response = client.get("/semantic_cache/entries?offset=0&max_entries=2")
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    
+    assert data["total"] == 5
+    assert data["offset"] == 0
+    assert data["max_entries"] == 2
+    assert len(data["entries"]) == 2
+    assert data["entries"][0]["id"] == 0
+    assert data["entries"][1]["id"] == 1
+    
+    # List next 2 entries
+    response = client.get("/semantic_cache/entries?offset=2&max_entries=2")
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    
+    assert len(data["entries"]) == 2
+    assert data["entries"][0]["id"] == 2
+    assert data["entries"][1]["id"] == 3
+
+def test_get_cache_entry_by_id(load_model):
+    """Test getting a specific cache entry by ID"""
+    # Enable cache
+    client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 0.85,
+            "max_cache_size": 1000
+        }
+    )
+    
+    # Clear cache
+    client.post("/semantic_cache/clear")
+    
+    # Add an entry
+    prompt = "What is the capital of France?"
+    completion_response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}]
+        }
+    )
+    assert completion_response.status_code == status.HTTP_200_OK
+    
+    # Get the entry by ID (should be 0 since cache was cleared)
+    response = client.get("/semantic_cache/entries/0")
+    assert response.status_code == status.HTTP_200_OK
+    
+    entry = response.json()
+    assert entry["id"] == 0
+    assert entry["model_name"] == TEST_MODEL_NAME
+    assert entry["prompt"] == prompt
+    assert "response" in entry
+    assert "message" in entry["response"]
+    assert entry["response"]["message"]["role"] == "assistant"
+    assert "content" in entry["response"]["message"]
+    # Usage may or may not be present
+    if "usage" in entry["response"]:
+        assert "completion_tokens" in entry["response"]["usage"]
+        assert "total_tokens" in entry["response"]["usage"]
+    assert "embedding" not in entry  # Default: no embedding
+    
+    # Get entry with embedding
+    response = client.get("/semantic_cache/entries/0?with_embedding=true")
+    assert response.status_code == status.HTTP_200_OK
+    
+    entry_with_embedding = response.json()
+    assert "embedding" in entry_with_embedding
+    assert isinstance(entry_with_embedding["embedding"], list)
+    assert len(entry_with_embedding["embedding"]) > 0
+    
+    # Try to get non-existent entry
+    response = client.get("/semantic_cache/entries/999")
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert "not found" in response.json()["detail"].lower()
+
+def test_delete_cache_entry_by_id(load_model):
+    """Test deleting a specific cache entry by ID"""
+    # Enable cache
+    client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 0.95,
+            "max_cache_size": 1000
+        }
+    )
+    
+    # Clear cache
+    client.post("/semantic_cache/clear")
+    
+    # Add 3 entries
+    prompts = [
+        "What is the capital of Japan?",
+        "Explain quantum physics in simple terms.",
+        "Write a poem about mountains.",
+    ]
+    
+    for prompt in prompts:
+        client.post(
+            "/v1/chat/completions/",
+            json={
+                "model": TEST_MODEL_NAME,
+                "messages": [{"role": "user", "content": prompt}]
+            }
+        )
+    
+    # Verify we have 3 entries
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["n_entries"] == 3
+    
+    # Delete entry with ID 1
+    response = client.delete("/semantic_cache/entries/1")
+    assert response.status_code == status.HTTP_200_OK
+    assert "deleted successfully" in response.json()["detail"].lower()
+    
+    # Verify cache now has 2 entries
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["n_entries"] == 2
+    
+    # Verify entry 1 is gone
+    response = client.get("/semantic_cache/entries/1")
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    
+    # Verify entries 0 and 2 still exist
+    response = client.get("/semantic_cache/entries/0")
+    assert response.status_code == status.HTTP_200_OK
+    
+    response = client.get("/semantic_cache/entries/2")
+    assert response.status_code == status.HTTP_200_OK
+    
+    # Try to delete non-existent entry
+    response = client.delete("/semantic_cache/entries/999")
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    
+    # Try to delete when cache is disabled
+    client.post(
+        "/semantic_cache/config",
+        json={"enabled": False}
+    )
+    
+    response = client.delete("/semantic_cache/entries/0")
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert "not enabled" in response.json()["detail"].lower()
+
+def test_save_cache_success(load_model):
+    """Test saving cache to file successfully"""
+    # Enable cache
+    client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 0.85,
+            "max_cache_size": 1000
+        }
+    )
+    
+    # Clear cache
+    client.post("/semantic_cache/clear")
+    
+    # Add some entries
+    prompts = [
+        "What is the capital of France?",
+        "Explain quantum physics in simple terms.",
+        "Write a poem about mountains."
+    ]
+    
+    for prompt in prompts:
+        client.post(
+            "/v1/chat/completions/",
+            json={
+                "model": TEST_MODEL_NAME,
+                "messages": [{"role": "user", "content": prompt}]
+            }
+        )
+    
+    # Save cache
+    response = client.post(
+        "/semantic_cache/save",
+        json={"filepath": "/tmp/test_cache_save.json"}
+    )
+    
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["detail"] == "Cache saved successfully"
+    assert response.json()["stats"]["saved_entries"] == 3
+    assert response.json()["stats"]["filepath"] == "/tmp/test_cache_save.json"
+    assert "size_mb" in response.json()["stats"]
+    
+    # Verify file exists
+    import os
+    assert os.path.exists("/tmp/test_cache_save.json")
+    
+    # Cleanup
+    os.remove("/tmp/test_cache_save.json")
+
+def test_save_cache_when_disabled():
+    """Test that saving cache when disabled returns 400"""
+    # Disable cache
+    client.post(
+        "/semantic_cache/config",
+        json={"enabled": False}
+    )
+    
+    # Try to save
+    response = client.post(
+        "/semantic_cache/save",
+        json={"filepath": "/tmp/test_cache.json"}
+    )
+    
+    assert response.status_code == status.HTTP_400_BAD_REQUEST
+    assert "not enabled" in response.json()["detail"].lower()
+
+def test_load_cache_success(load_model):
+    """Test loading cache from file successfully"""
+    import json
+    import os
+    
+    # Enable cache
+    client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 0.85,
+            "max_cache_size": 1000
+        }
+    )
+    
+    # Clear cache
+    client.post("/semantic_cache/clear")
+    
+    # Create a valid cache file
+    cache_data = {
+        "db_type": "in_memory",
+        "version": "1.0",
+        "similarity_metric": "cosine",
+        "next_id": 2,
+        "n_entries": 2,
+        "entries": [
+            {
+                "embedding_id": 0,
+                "embedding": [0.1] * 384,
+                "prompt": "What is AI?",
+                "response": {
+                    "message": {
+                        "role": "assistant",
+                        "content": "AI is artificial intelligence."
+                    },
+                    "usage": {
+                        "completion_tokens": 10,
+                        "total_tokens": 10
+                    }
+                },
+                "model_name": TEST_MODEL_NAME
+            },
+            {
+                "embedding_id": 1,
+                "embedding": [0.2] * 384,
+                "prompt": "What is ML?",
+                "response": {
+                    "message": {
+                        "role": "assistant",
+                        "content": "ML is machine learning."
+                    },
+                    "usage": {
+                        "completion_tokens": 8,
+                        "total_tokens": 8
+                    }
+                },
+                "model_name": TEST_MODEL_NAME
+            }
+        ]
+    }
+    
+    filepath = "/tmp/test_cache_load.json"
+    with open(filepath, 'w') as f:
+        json.dump(cache_data, f)
+    
+    # Load cache
+    response = client.post(
+        "/semantic_cache/load",
+        json={"filepath": filepath}
+    )
+    
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["detail"] == "Cache loaded successfully"
+    assert response.json()["stats"]["loaded_entries"] == 2
+    assert response.json()["stats"]["similarity_metric"] == "cosine"
+    assert response.json()["stats"]["db_type"] == "in_memory"
+    assert "warning" in response.json()["stats"]
+    
+    # Verify cache has entries
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["n_entries"] == 2
+    
+    # Cleanup
+    os.remove(filepath)
+
+def test_load_cache_file_not_found():
+    """Test loading from non-existent file returns 404"""
+    # Enable cache
+    client.post(
+        "/semantic_cache/config",
+        json={"enabled": True}
+    )
+    
+    # Try to load non-existent file
+    response = client.post(
+        "/semantic_cache/load",
+        json={"filepath": "/nonexistent/path/cache.json"}
+    )
+    
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+    assert "not found" in response.json()["detail"].lower()
+
+def test_load_cache_exceeds_max_size(load_model):
+    """Test loading cache that exceeds max_cache_size returns 422"""
+    import json
+    import os
+    
+    # Enable cache with small max_size
+    client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 0.85,
+            "max_cache_size": 5  # Small limit
+        }
+    )
+    
+    # Create cache file with 10 entries (exceeds limit)
+    entries = []
+    for i in range(10):
+        entries.append({
+            "embedding_id": i,
+            "embedding": [0.1 * i] * 384,
+            "prompt": f"prompt {i}",
+            "response": {
+                "message": {
+                    "role": "assistant",
+                    "content": f"response {i}"
+                },
+                "usage": {
+                    "completion_tokens": 5,
+                    "total_tokens": 5
+                }
+            },
+            "model_name": TEST_MODEL_NAME
+        })
+    
+    cache_data = {
+        "db_type": "in_memory",
+        "version": "1.0",
+        "similarity_metric": "cosine",
+        "next_id": 10,
+        "n_entries": 10,
+        "entries": entries
+    }
+    
+    filepath = "/tmp/test_cache_large.json"
+    with open(filepath, 'w') as f:
+        json.dump(cache_data, f)
+    
+    # Try to load
+    response = client.post(
+        "/semantic_cache/load",
+        json={"filepath": filepath}
+    )
+    
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert "exceeds" in response.json()["detail"].lower()
+    assert "max_cache_size" in response.json()["detail"].lower()
+    
+    # Cleanup
+    os.remove(filepath)
+
+@pytest.mark.parametrize("load_model", ["native"], indirect=True)
+def test_semantic_cache_multi_step_tool_execution(load_model):
+    """
+    Test that only the initial tool call is cached, not subsequent tool execution steps.
+    """
+    # Enable cache
+    client.post(
+        "/semantic_cache/config",
+        json={
+            "enabled": True,
+            "similarity_threshold": 0.85,
+            "max_cache_size": 1000
+        }
+    )
+    
+    # Clear cache
+    client.post("/semantic_cache/clear")
+    
+    # Define tools
+    tools = [{
+        "type": "function",
+        "function": {
+            "name": "convert_temperature",
+            "description": "Convert Celsius to Fahrenheit.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "celsius": {"type": "number"}
+                },
+                "required": ["celsius"]
+            }
+        }
+    }]
+    
+    # STEP 1: Initial user query (should be CACHED)
+    step1_messages = [
+        {"role": "system", "content": "You are a helpful assistant with access to tools."},
+        {"role": "user", "content": "Convert 25°C to Fahrenheit using the tool."}
+    ]
+    
+    response1 = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": step1_messages,
+            "tools": tools
+        }
+    )
+    
+    assert response1.status_code == status.HTTP_200_OK
+    response1_data = response1.json()
+    
+    # Should get tool_calls in response
+    assert response1_data["choices"][0]["message"]["tool_calls"] is not None
+    assert len(response1_data["choices"][0]["message"]["tool_calls"]) > 0
+    assert response1_data["choices"][0]["message"]["tool_calls"][0]["function"]["name"] == "convert_temperature"
+    
+    # Verify it was cached (not a cache hit, but stored)
+    assert "-cached" not in response1_data["id"]
+    
+    # Verify cache has 1 entry
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["enabled"] == True
+    assert stats_response.json()["n_entries"] == 1
+    
+    # STEP 2: Tool execution response (should NOT be cached - has role='tool')
+    step2_messages = [
+        {"role": "system", "content": "You are a helpful assistant with access to tools."},
+        {"role": "user", "content": "Convert 25°C to Fahrenheit using the tool."},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{
+                "type": "function",
+                "id": "call_abc123",
+                "function": {
+                    "name": "convert_temperature",
+                    "arguments": '{"celsius": 25}'
+                }
+            }]
+        },
+        {
+            "role": "tool",
+            "tool_call_id": "call_abc123",
+            "content": '{"result": 77.0}'
+        },
+        {"role": "user", "content": "Please provide the final answer."}
+    ]
+    
+    response2 = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": step2_messages,
+            "tools": tools
+        }
+    )
+    
+    assert response2.status_code == status.HTTP_200_OK
+    response2_data = response2.json()
+    
+    # Should get a text response (not tool_calls)
+    assert response2_data["choices"][0]["message"]["content"] is not None
+    assert "77" in response2_data["choices"][0]["message"]["content"]
+    
+    # Should NOT be cached (not a cache hit)
+    assert "-cached" not in response2_data["id"]
+    
+    # Cache should still have only 1 entry (step 2 was not cached)
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["n_entries"] == 1
+    
+    # STEP 3: Repeat initial query (should be CACHE HIT from step 1)
+    response3 = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": step1_messages,  # Same as step 1
+            "tools": tools
+        }
+    )
+    
+    assert response3.status_code == status.HTTP_200_OK
+    response3_data = response3.json()
+    
+    # Should be a cached response
+    assert "-cached" in response3_data["id"]
+    
+    # Should have same tool_calls as step 1
+    assert response3_data["choices"][0]["message"]["tool_calls"] is not None
+    assert response1_data["choices"][0]["message"]["tool_calls"] == \
+           response3_data["choices"][0]["message"]["tool_calls"]
+    
+    # Cache should still have only 1 entry
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["n_entries"] == 1
+    
+    # STEP 4: Verify cache entry details
+    entries_response = client.get("/semantic_cache/entries?max_entries=10")
+    assert entries_response.status_code == status.HTTP_200_OK
+    entries_data = entries_response.json()
+    
+    assert entries_data["total"] == 1
+    assert len(entries_data["entries"]) == 1
+    
+    cached_entry = entries_data["entries"][0]
+    assert cached_entry["model_name"] == TEST_MODEL_NAME
+    assert cached_entry["prompt"] == "Convert 25°C to Fahrenheit using the tool."
+    assert "message" in cached_entry["response"]
+    assert cached_entry["response"]["message"]["role"] == "assistant"
+    assert cached_entry["response"]["message"]["tool_calls"] is not None
+    assert cached_entry["response"]["message"]["tool_calls"][0]["function"]["name"] == "convert_temperature"

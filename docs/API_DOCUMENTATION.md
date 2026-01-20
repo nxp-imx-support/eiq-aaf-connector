@@ -261,6 +261,21 @@ Generate chat completions using a specified model (OpenAI-compatible endpoint).
 }
 ```
 
+**Response (Standard Cached Response):**
+```json
+{
+  "id": "chatcmpl-{uuid}-cached",
+  "choices": [
+    {
+      "message": {
+        "role": "assistant",
+        "content": "I'm doing well, thank you! How can I help you today?"
+      }
+    }
+  ]
+}
+```
+
 **Status Codes:**
 - `200 OK` - Success
 - `404 Not Found` - Model not found
@@ -278,7 +293,6 @@ curl -X POST http://localhost:8000/v1/chat/completions \
     ],
   }'
 ```
-
 ---
 
 ### 6. Get Model Metrics
@@ -407,9 +421,452 @@ curl -X POST http://localhost:8000/params \
     "post_processing_strategy": "greedy"
   }'
 ```
+---
+
+### 8. Save Cache to File
+
+Save the current cache state to a JSON file for persistence.
+
+**Endpoint:** `POST /semantic_cache/save`
+
+**Request Body:**
+
+```json
+{
+  "filepath": "/tmp/semantic_cache.json"
+}
+```
+
+**Response:**
+
+```json
+{
+  "detail": "Cache saved successfully",
+  "stats": {
+    "saved_entries": 87,
+    "size_mb": 12.5,
+    "filepath": "/tmp/semantic_cache.json"
+  }
+}
+```
+
+**Status Codes:**
+- `200 OK` - Cache saved successfully
+- `400 Bad Request` - Cache is not enabled
+- `500 Internal Server Error` - Failed to save cache
+
+**Example:**
+
+```bash
+curl -X POST http://localhost:8000/semantic_cache/save \
+  -H "Content-Type: application/json" \
+  -d '{"filepath": "/tmp/my_cache.json"}'
+```
 
 ---
 
+### 9. Load Cache from File
+
+Load cache from a JSON file, replacing current cache contents.
+
+**Endpoint:** `POST /semantic_cache/load`
+
+**⚠️ WARNING:** This will flush the current cache state!
+
+**Request Body:**
+
+```json
+{
+  "filepath": "/tmp/semantic_cache.json"
+}
+```
+
+**Response:**
+
+```json
+{
+  "detail": "Cache loaded successfully",
+  "stats": {
+    "loaded_entries": 87,
+    "previous_entries": 42,
+    "similarity_metric": "cosine",
+    "db_type": "in_memory",
+    "filepath": "/tmp/semantic_cache.json",
+    "warning": "Previous cache state with 42 entries has been flushed"
+  }
+}
+```
+
+**Status Codes:**
+- `200 OK` - Cache loaded successfully
+- `400 Bad Request` - Cache is not enabled
+- `404 Not Found` - Cache file not found
+- `422 Unprocessable Entity` - Validation failed
+- `500 Internal Server Error` - Failed to load cache
+
+**Validation Errors:**
+
+The file must be compatible with current configuration:
+- Same similarity metric
+- Number of entries ≤ max_cache_size
+- Valid JSON format
+- Correct database type
+
+**Example:**
+
+```bash
+curl -X POST http://localhost:8000/semantic_cache/load \
+  -H "Content-Type: application/json" \
+  -d '{"filepath": "/tmp/my_cache.json"}'
+```
+
+### 10. Get Cache Statistics
+
+Retrieve statistics about the semantic cache performance and configuration.
+
+**Endpoint:** `GET /semantic_cache/stats`
+
+**Response (when enabled):**
+
+```json
+{
+  "enabled": true,
+  "n_entries": 87,
+  "size_mb": 12.5,
+}
+```
+
+**Response (when disabled):**
+
+```json
+{
+  "enabled": false
+}
+```
+
+**Response Fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `enabled` | boolean | Whether cache is currently enabled |
+| `n_entries` | integer | Current number of cached entries (only when enabled) |
+| `size_mb` | float | Approximate memory size in megabytes (only when enabled) |
+
+**Status Codes:**
+- `200 OK` - Success
+
+**Example:**
+
+```bash
+curl -X GET http://localhost:8000/semantic_cache/stats
+```
+
+### 11. Get Cache Configuration
+
+Get the current semantic cache configuration.
+
+**Endpoint:** `GET /semantic_cache/config`
+
+**Response:**
+
+```json
+{
+  "enabled": true,
+  "similarity_threshold": 0.85,
+  "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+  "max_cache_size": 1000,
+  "max_size_percentage_trigger": 0.95,
+  "eviction_percentage": 0.1,
+  "similarity_metric": "cosine"
+}
+```
+
+**Status Codes:**
+- `200 OK` - Success
+
+**Example:**
+
+```bash
+curl -X GET http://localhost:8000/semantic_cache/config
+```
+
+---
+
+### 12. Update Cache Configuration
+
+Update the semantic cache configuration at runtime.
+
+**Endpoint:** `POST /semantic_cache/config`
+
+**Request Body Parameters:**
+
+| Parameter | Type | Required | Default | Description | Valid Values |
+|-----------|------|----------|---------|-------------|--------------|
+| `enabled` | boolean | No | `false` | Enable semantic caching | `true`, `false` |
+| `similarity_threshold` | float | No | `0.85` | Similarity threshold for cache hits | 0.0 - 1.0 (inclusive) |
+| `embedding_model` | string | No | `"sentence-transformers/all-MiniLM-L6-v2"` | Model to use for generating embeddings | Valid HuggingFace model path |
+| `max_cache_size` | integer | No | `1000` | Maximum number of cached entries | ≥ 1 |
+| `max_size_percentage_trigger` | float | No | `0.95` | Percentage of max_size that triggers eviction | 0.0 - 1.0 (inclusive) |
+| `eviction_percentage` | float | No | `0.1` | Percentage of max_size to evict when threshold is reached | 0.0 - 1.0 (inclusive) |
+| `similarity_metric` | string | No | `"cosine"` | Similarity metric for comparing embeddings | `"cosine"`, `"euclidean"`, `"dot_product"` |
+
+**Request Body Example:**
+
+```json
+{
+  "enabled": true,
+  "similarity_threshold": 0.90,
+  "max_cache_size": 2000,
+  "similarity_metric": "cosine"
+}
+```
+
+**Response:**
+
+```json
+{
+  "detail": "Cache configuration updated successfully",
+  "config": {
+    "enabled": true,
+    "similarity_threshold": 0.90,
+    "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+    "max_cache_size": 2000,
+    "max_size_percentage_trigger": 0.95,
+    "eviction_percentage": 0.1,
+    "similarity_metric": "cosine"
+  }
+}
+```
+
+**Status Codes:**
+- `200 OK` - Configuration updated successfully
+- `422 Unprocessable Entity` - Invalid cache configuration
+- `500 Internal Server Error` - Failed to update configuration
+
+**Example:**
+
+```bash
+curl -X POST http://localhost:8000/semantic_cache/config \
+  -H "Content-Type: application/json" \
+  -d '{
+    "enabled": true,
+    "similarity_threshold": 0.90,
+    "max_cache_size": 2000
+  }'
+```
+
+---
+
+### 13. Clear Cache
+
+Clear all entries from the semantic cache.
+
+**Endpoint:** `POST /semantic_cache/clear`
+
+**Response:**
+
+```json
+{
+  "detail": "Cache cleared successfully"
+}
+```
+
+**Status Codes:**
+- `200 OK` - Cache cleared successfully
+- `400 Bad Request` - Cache is not enabled
+
+**Example:**
+
+```bash
+curl -X POST http://localhost:8000/semantic_cache/clear
+```
+
+---
+---
+
+### 14. List Cache Entries
+
+List cache entries with pagination and optional filtering.
+
+**Endpoint:** `GET /semantic_cache/entries`
+
+**Query Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `offset` | integer | No | `0` | Number of entries to skip |
+| `max_entries` | integer | No | `100` | Maximum number of entries to return (max: 1000) |
+| `model_name` | string | No | `null` | Filter entries by model name |
+| `with_embedding` | boolean | No | `false` | Include embedding vectors in response |
+
+**Response:**
+
+```json
+{
+  "entries": [
+    {
+      "id": 0,
+      "prompt": "What is the capital of France?",
+      "response": {
+        "role": "assistant",
+        "content": "The capital of France is Paris."
+      },
+      "model_name": "qwen2_5-7b",
+      "embedding": [0.123, 0.456, ...]  // Only if with_embedding=true
+    },
+    {
+      "id": 1,
+      "prompt": "Tell me about Python",
+      "response": {
+        "role": "assistant",
+        "content": "Python is a high-level programming language..."
+      },
+      "model_name": "qwen2_5-7b"
+    }
+  ],
+  "total": 87,
+  "offset": 0,
+  "max_entries": 100
+}
+```
+
+**Response Fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `entries` | array | List of cache entry objects |
+| `total` | integer | Total number of entries in cache |
+| `offset` | integer | Current offset (echoed from request) |
+| `max_entries` | integer | Maximum entries returned (echoed from request) |
+
+**Entry Object Fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | integer | Unique identifier for the cache entry |
+| `prompt` | string | The original prompt that was cached |
+| `response` | object | The cached response (ChatMessage format) |
+| `model_name` | string | The model that generated this response |
+| `embedding` | array | Embedding vector (only if `with_embedding=true`) |
+
+**Status Codes:**
+- `200 OK` - Success
+- `400 Bad Request` - Cache is not enabled
+- `422 Unprocessable Entity` - Invalid parameters (e.g., negative offset)
+
+**Examples:**
+
+```bash
+# List first 10 entries
+curl -X GET "http://localhost:8000/semantic_cache/entries?max_entries=10"
+
+# List entries with pagination
+curl -X GET "http://localhost:8000/semantic_cache/entries?offset=20&max_entries=50"
+
+# Filter by model name
+curl -X GET "http://localhost:8000/semantic_cache/entries?model_name=qwen2_5-7b"
+
+# Include embeddings in response
+curl -X GET "http://localhost:8000/semantic_cache/entries?with_embedding=true"
+
+# Combine filters
+curl -X GET "http://localhost:8000/semantic_cache/entries?offset=10&max_entries=20&model_name=qwen2_5-7b&with_embedding=false"
+```
+
+---
+
+### 15. Get Cache Entry
+
+Get a specific cache entry by its ID.
+
+**Endpoint:** `GET /semantic_cache/entries/{entry_id}`
+
+**Path Parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `entry_id` | integer | Yes | The ID of the cache entry to retrieve |
+
+**Query Parameters:**
+
+| Parameter | Type | Required | Default | Description |
+|-----------|------|----------|---------|-------------|
+| `with_embedding` | boolean | No | `false` | Include embedding vector in response |
+
+**Response:**
+
+```json
+{
+  "id": 42,
+  "prompt": "What is the capital of France?",
+  "response": {
+    "role": "assistant",
+    "content": "The capital of France is Paris."
+  },
+  "model_name": "qwen2_5-7b",
+  "embedding": [0.123, 0.456, ...]  // Only if with_embedding=true
+}
+```
+
+**Response Fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | integer | Unique identifier for the cache entry |
+| `prompt` | string | The original prompt that was cached |
+| `response` | object | The cached response (ChatMessage format) |
+| `model_name` | string | The model that generated this response |
+| `embedding` | array | Embedding vector (only if `with_embedding=true`) |
+
+**Status Codes:**
+- `200 OK` - Success
+- `400 Bad Request` - Cache is not enabled
+- `404 Not Found` - Entry with specified ID not found
+
+**Examples:**
+
+```bash
+# Get entry without embedding
+curl -X GET http://localhost:8000/semantic_cache/entries/42
+
+# Get entry with embedding
+curl -X GET "http://localhost:8000/semantic_cache/entries/42?with_embedding=true"
+```
+
+---
+
+### 16. Delete Cache Entry
+
+Delete a specific cache entry by its ID.
+
+**Endpoint:** `DELETE /semantic_cache/entries/{entry_id}`
+
+**Path Parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `entry_id` | integer | Yes | The ID of the cache entry to delete |
+
+**Response:**
+
+```json
+{
+  "detail": "Cache entry 42 deleted successfully"
+}
+```
+
+**Status Codes:**
+- `200 OK` - Entry deleted successfully
+- `400 Bad Request` - Cache is not enabled
+- `404 Not Found` - Entry with specified ID not found
+
+**Example:**
+
+```bash
+curl -X DELETE http://localhost:8000/semantic_cache/entries/42
+```
+
+---
 ## Error Responses
 
 All error responses follow this format:
@@ -448,6 +905,10 @@ Models can be in the following states:
 3. Performance metrics are model-specific and may vary based on the implementation
 4. When updating parameters with `/params`, you cannot mix parameter updates with strategy changes in the same request
 5. Tool calling support requires the model to be loaded with appropriate `tool_calling` configuration
+6. Cached responses are indicated by the `-cached` suffix in the response ID
+7. The `max_entries` parameter is automatically capped at 1000 to prevent excessive memory usage
+8. Cache entry IDs are permanent and immutable; they do not change when other entries are deleted
+
 
 ## Example Workflow
 

@@ -211,6 +211,425 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
 
+  /semantic_cache/save:
+    post:
+      summary: Save cache to JSON file
+      description: |
+        Saves the current cache state to a JSON file. The file can be loaded later
+        to restore the cache state. JSON format is used for security and portability.
+      operationId: saveCache
+      tags:
+        - Semantic Cache
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - filepath
+              properties:
+                filepath:
+                  type: string
+                  description: Path where the cache will be saved
+                  example: "/tmp/semantic_cache.json"
+      responses:
+        '200':
+          description: Cache saved successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail:
+                    type: string
+                    example: "Cache saved successfully"
+                  stats:
+                    type: object
+                    properties:
+                      saved_entries:
+                        type: integer
+                        example: 87
+                      size_mb:
+                        type: number
+                        example: 12.5
+                      filepath:
+                        type: string
+                        example: "/tmp/semantic_cache.json"
+        '400':
+          description: Cache is not enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+        '500':
+          description: Failed to save cache
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+
+  /semantic_cache/load:
+    post:
+      summary: Load cache from JSON file
+      description: |
+        Loads cache from a JSON file, replacing current cache contents.
+        
+        **WARNING**: This will flush the current cache state. The file must be
+        compatible with the current cache configuration:
+        - Same similarity metric
+        - Number of entries must not exceed max_cache_size
+        - Must be a valid cache export file
+      operationId: loadCache
+      tags:
+        - Semantic Cache
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - filepath
+              properties:
+                filepath:
+                  type: string
+                  description: Path to the cache file
+                  example: "/tmp/semantic_cache.json"
+      responses:
+        '200':
+          description: Cache loaded successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  detail:
+                    type: string
+                    example: "Cache loaded successfully"
+                  stats:
+                    type: object
+                    properties:
+                      loaded_entries:
+                        type: integer
+                        example: 87
+                      previous_entries:
+                        type: integer
+                        example: 42
+                      similarity_metric:
+                        type: string
+                        example: "cosine"
+                      db_type:
+                        type: string
+                        example: "in_memory"
+                      filepath:
+                        type: string
+                        example: "/tmp/semantic_cache.json"
+                      warning:
+                        type: string
+                        example: "Previous cache state with 42 entries has been flushed"
+        '400':
+          description: Cache is not enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+        '404':
+          description: Cache file not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+        '422':
+          description: Validation failed (incompatible file, size exceeded, etc.)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              examples:
+                size_exceeded:
+                  value:
+                    detail: "Cache file contains 2000 entries, which exceeds the current max_cache_size of 1000. Please update your cache configuration to allow at least 2000 entries before loading this file."
+                metric_mismatch:
+                  value:
+                    detail: "Similarity metric mismatch: file has 'euclidean', current config has 'cosine'"
+                db_type_mismatch:
+                  value:
+                    detail: "Database type mismatch: file is for 'chromadb', but current database is 'in_memory'. Cannot load cache from a different database type."
+        '500':
+          description: Failed to load cache
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+
+  /semantic_cache/stats:
+    get:
+      summary: Get cache statistics
+      operationId: getCacheStats
+      tags:
+        - Semantic Cache
+      responses:
+        '200':
+          description: Cache statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CacheStats'
+
+  /semantic_cache/config:
+    get:
+      summary: Get cache configuration
+      operationId: getCacheConfig
+      tags:
+        - Semantic Cache
+      responses:
+        '200':
+          description: Current cache configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SemanticCacheConfig'
+    
+    post:
+      summary: Update cache configuration
+      operationId: updateCacheConfig
+      tags:
+        - Semantic Cache
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SemanticCacheConfig'
+      responses:
+        '200':
+          description: Configuration updated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - detail
+                  - config
+                properties:
+                  detail:
+                    type: string
+                    example: "Cache configuration updated successfully"
+                  config:
+                    $ref: '#/components/schemas/SemanticCacheConfig'
+        '422':
+          description: Invalid cache configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+        '500':
+          description: Failed to update configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+
+  /semantic_cache/clear:
+    post:
+      summary: Clear all cache entries
+      operationId: clearCache
+      tags:
+        - Semantic Cache
+      responses:
+        '200':
+          description: Cache cleared successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
+        '400':
+          description: Cache is not enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+
+  /semantic_cache/entries:
+    get:
+      summary: List cache entries with pagination
+      operationId: listCacheEntries
+      tags:
+        - Semantic Cache
+      description: |
+        List cache entries with pagination and optional filtering.
+      parameters:
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+          description: Number of entries to skip
+        - name: max_entries
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+          description: Maximum number of entries to return (automatically capped at 1000)
+        - name: model_name
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Filter entries by model name
+        - name: with_embedding
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Include embedding vectors in response
+      responses:
+        '200':
+          description: List of cache entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CacheEntriesList'
+        '400':
+          description: Cache is not enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+        '422':
+          description: Invalid parameters (e.g., negative offset)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+
+  /semantic_cache/entries/{entry_id}:
+    get:
+      summary: Get a specific cache entry by ID
+      operationId: getCacheEntry
+      tags:
+        - Semantic Cache
+      description: |
+        Retrieve a specific cache entry by its permanent ID.
+        
+        **Note:** Entry IDs are permanent and do not change when other entries are deleted.
+      parameters:
+        - name: entry_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+          description: The permanent ID of the cache entry to retrieve
+        - name: with_embedding
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: Include embedding vector in response
+      responses:
+        '200':
+          description: Cache entry details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CacheEntry'
+              examples:
+                withoutEmbedding:
+                  summary: Entry without embedding
+                  value:
+                    id: 42
+                    prompt: "What is the capital of France?"
+                    response:
+                      role: "assistant"
+                      content: "The capital of France is Paris."
+                    model_name: "qwen2_5-7b"
+                withEmbedding:
+                  summary: Entry with embedding
+                  value:
+                    id: 42
+                    prompt: "What is the capital of France?"
+                    response:
+                      role: "assistant"
+                      content: "The capital of France is Paris."
+                    model_name: "qwen2_5-7b"
+                    embedding: [0.123, 0.456, -0.789, 0.234]
+                withToolCalls:
+                  summary: Entry with tool calls
+                  value:
+                    id: 43
+                    prompt: "What is the weather in Paris?"
+                    response:
+                      role: "assistant"
+                      content: ""
+                      tool_calls:
+                        - function:
+                            name: "get_weather"
+                            arguments:
+                              city: "Paris"
+                    model_name: "qwen2_5-7b"
+        '400':
+          description: Cache is not enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+        '404':
+          description: Entry with specified ID not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                detail: "Cache entry with ID 42 not found"
+    
+    delete:
+      summary: Delete a specific cache entry by ID
+      operationId: deleteCacheEntry
+      tags:
+        - Semantic Cache
+      description: |
+        Delete a specific cache entry by its permanent ID.
+      parameters:
+        - name: entry_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 0
+          description: The permanent ID of the cache entry to delete
+      responses:
+        '200':
+          description: Entry deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
+              example:
+                detail: "Cache entry 42 deleted successfully"
+        '400':
+          description: Cache is not enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+        '404':
+          description: Entry with specified ID not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                detail: "Cache entry with ID 42 not found"
+
 components:
   schemas:
     ModelInfo:
@@ -523,3 +942,126 @@ components:
                 type: string
               type:
                 type: string
+
+    SemanticCacheConfig:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          default: false
+          description: Enable semantic caching
+        similarity_threshold:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+          default: 0.85
+          description: Similarity threshold for cache hits (0.0-1.0)
+        embedding_model:
+          type: string
+          default: "sentence-transformers/all-MiniLM-L6-v2"
+          description: Model to use for generating embeddings
+        max_cache_size:
+          type: integer
+          minimum: 1
+          default: 1000
+          description: Maximum number of cached entries
+        max_size_percentage_trigger:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+          default: 0.95
+          description: Percentage of max_size that triggers eviction
+        eviction_percentage:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+          default: 0.1
+          description: Percentage of max_size to evict when max_size_percentage_trigger is reached
+        similarity_metric:
+          type: string
+          enum: [cosine, euclidean, dot_product]
+          default: "cosine"
+          description: Similarity metric for comparing embeddings
+      example:
+        enabled: true
+        similarity_threshold: 0.85
+        embedding_model: "sentence-transformers/all-MiniLM-L6-v2"
+        max_cache_size: 1000
+        max_size_percentage_trigger: 0.95
+        eviction_percentage: 0.1
+        similarity_metric: "cosine"
+
+    CacheStats:
+      type: object
+      required:
+        - enabled
+      properties:
+        enabled:
+          type: boolean
+          description: Whether cache is enabled
+        n_entries:
+          type: integer
+          description: Current number of cached entries (only present when enabled)
+        size_mb:
+          type: number
+          format: float
+          description: Approximate memory size in megabytes (only present when enabled)
+      example:
+        enabled: true
+        n_entries: 87
+        size_mb: 12.45
+
+    CacheEntry:
+      type: object
+      required:
+        - id
+        - prompt
+        - response
+        - model_name
+      properties:
+        id:
+          type: integer
+          description: Permanent unique identifier for the cache entry
+          example: 42
+        prompt:
+          type: string
+          description: The original prompt that was cached
+          example: "What is the capital of France?"
+        response:
+          $ref: '#/components/schemas/ChatMessage'
+        model_name:
+          type: string
+          description: The model that generated this response
+          example: "qwen2_5-7b"
+        embedding:
+          type: array
+          items:
+            type: number
+          description: Embedding vector (only included if with_embedding=true)
+          example: [0.123, 0.456, -0.789, 0.234]
+
+    CacheEntriesList:
+      type: object
+      required:
+        - entries
+        - total
+        - offset
+        - max_entries
+      properties:
+        entries:
+          type: array
+          items:
+            $ref: '#/components/schemas/CacheEntry'
+          description: List of cache entry objects
+        total:
+          type: integer
+          description: Total number of entries in cache (current count)
+          example: 87
+        offset:
+          type: integer
+          description: Current offset (echoed from request)
+          example: 0
+        max_entries:
+          type: integer
+          description: Maximum entries returned (echoed from request, capped at 1000)
+          example: 100

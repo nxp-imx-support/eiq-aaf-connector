@@ -33,6 +33,7 @@ class HfLlm(Llm):
             # self.llmParams = self.get_default_params("sampling")
             # self._update_generation_config()
             self._ready = True
+            self.supports_semantic_cache = True
             logger.info(f"Model {self._name} loaded successfully")
         except Exception as e:
             logger.error(f"Failed to load model {self._name}: {e}")

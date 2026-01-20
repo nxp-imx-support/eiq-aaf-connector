@@ -61,6 +61,7 @@ class Llm(ABC):
         self.model = None
         self.generation_config = AraGenerationConfig.from_pretrained(self.model_path)
         self.custom_logits_processor = None
+        self.supports_semantic_cache = False
 
     def set_tool_parser(self, tool_calling:str):
         tool_parser_factory = ToolParserFactory()
