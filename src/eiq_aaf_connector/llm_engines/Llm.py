@@ -22,7 +22,7 @@ from ..models.models import *
 from .ToolParsers import ToolParserFactory, NativeToolParser
 from ..config.ConfigManager import config_manager
 from ..config.LoggerConfig import get_logger
-from ..optimum.ara import AraGenerationConfig
+from optimum.ara import AraGenerationConfig
 from .guided_generation import ToolsLogitsProcessor
 
 from transformers.models.auto.tokenization_auto import AutoTokenizer
@@ -146,7 +146,6 @@ class Llm(ABC):
     @abstractmethod
     def prepare_input(self, request: ChatRequest) -> tuple:
         pass
-
     def response_generator(self, inputs: dict, tools_schema: Optional[str] = None) -> Generator[str, None, None]:
         """
         Generate streaming response tokens from the model given inputs.
@@ -162,7 +161,7 @@ class Llm(ABC):
         logger.debug("generation_config: %s", self.generation_config)
         custom_processor = self._create_tool_logits_processor(tools_schema) if tools_schema else None
         
-        streamer = TextIteratorStreamer(self.tokenizer, skip_special_tokens=True)
+        streamer = TextIteratorStreamer(self.tokenizer, skip_special_tokens=True, timeout=120.0)
         
         # Generate with streaming
         generation_kwargs = {
@@ -174,21 +173,55 @@ class Llm(ABC):
         if custom_processor:
             generation_kwargs['custom_logits_processor'] = custom_processor
         
-        # self.model.generate(**generation_kwargs)
         if not self.model:
             logger.warning(f"Model {self.name} is not loaded")
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Model not ready")
 
-        thread = threading.Thread(target=self.model.generate, kwargs=generation_kwargs)
+        # Store exception from thread
+        thread_exception = None
+        
+        def generate_with_exception_handling():
+            nonlocal thread_exception
+            try:
+                self.model.generate(**generation_kwargs)
+            except Exception as e:
+                thread_exception = e
+                logger.error(f"Exception in generation thread: {e}")
+        
+        thread = threading.Thread(target=generate_with_exception_handling)
         thread.start()
 
         # Yield tokens as they become available
-        for text_token in streamer:
-            logger.debug(text_token)
-            yield text_token
-        
-        thread.join()
-
+        try:
+            while True:
+                # Check if thread had an exception before waiting for next token
+                if thread_exception is not None:
+                    break
+                
+                # Check if thread died unexpectedly
+                if not thread.is_alive() and thread_exception is None:
+                    # Thread finished, get remaining tokens and break
+                    for remaining_token in streamer:
+                        logger.debug(remaining_token)
+                        yield remaining_token
+                    break
+                
+                try:
+                    text_token = next(streamer)
+                    logger.debug(text_token)
+                    yield text_token
+                except StopIteration:
+                    # Normal end of generation
+                    break
+                except TimeoutError:
+                    # Timeout waiting for token, loop back to check thread status
+                    continue
+                    
+        finally:
+            thread.join(timeout=5.0)
+            # Final check for exception after thread completes
+            if thread_exception is not None:
+                raise thread_exception
     def get_full_response(self, request: ChatRequest) -> ChatMessage:
         """
         Generate a complete response for the given chat request.

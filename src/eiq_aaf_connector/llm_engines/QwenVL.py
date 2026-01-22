@@ -15,7 +15,7 @@ from ..models.models import *
 from ..models.function_schema_models import *
 from ..config.LoggerConfig import get_logger
 
-from ..optimum.ara import AraQwen2_5_VLForConditionalGeneration, AraGenerationConfig, QwenVLProcessor
+from optimum.ara import AraQwen2_5_VLForConditionalGeneration, AraGenerationConfig, QwenVLProcessor
 from fastapi import HTTPException, status
 
 
@@ -173,6 +173,6 @@ class QwenVL(Llm):
 
         print(conversation)
 
-        processed_inputs = self.processor(conversation=conversation, video_path="", prompt="")
+        processed_inputs = self.processor(conversation=conversation, video_path=latest_video, prompt="")
         
         return processed_inputs, tools_schema

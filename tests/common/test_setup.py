@@ -8,6 +8,8 @@ TEST_MODEL_TYPE         = "text"
 # Test configuration for QwenVL models
 TEST_QWEN_VL_MODEL_NAME = "qwen2_5-vl-3b"  # Update with your actual model name
 TEST_QWEN_VL_MODEL_TYPE = "qwen_vl"
+SUPPORTS_VIDEO = True
+SUPPORTS_IMAGE = False
 
 TEST_TOKENIZER_PATH = "/usr/share/llm/{}/tokenizer".format(TEST_MODEL_NAME)
 

@@ -16,7 +16,7 @@ from ..models.function_schema_models import *
 from ..config.LoggerConfig import get_logger
 
 
-from ..optimum.ara import AraModelForCausalLM, AraGenerationConfig
+from optimum.ara import AraModelForCausalLM, AraGenerationConfig
 
 import json
 

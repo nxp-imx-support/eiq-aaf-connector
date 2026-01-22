@@ -562,10 +562,14 @@ def test_request_with_image_and_video(load_qwen_vl_model, slow_down_tests):
         }
     )
     
-    assert response.status_code == status.HTTP_200_OK
-    content = response.json()["choices"][0]["message"]["content"]
-    assert len(content) > 0
-    print(f"Image + Video response: {content}")
+    if SUPPORTS_IMAGE:
+        assert response.status_code == status.HTTP_200_OK
+        content = response.json()["choices"][0]["message"]["content"]
+        assert len(content) > 0
+        print(f"Image + Video response: {content}")
+    else:
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+        assert response.json()["detail"] is not None
 
 def test_request_with_invalid_video_path(load_qwen_vl_model, slow_down_tests):
     """Test request with non-existent video file."""

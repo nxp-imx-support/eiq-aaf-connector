@@ -17,7 +17,7 @@ import torch
 from outlines_core import Guide, Index, Vocabulary
 from outlines_core.json_schema import build_regex_from_schema
 
-from ...optimum.ara import CustomLogitsProcessor
+from optimum.ara import CustomLogitsProcessor
 from ...config.LoggerConfig import get_logger
 
 logger = get_logger(__name__)
@@ -126,7 +126,7 @@ class OutlinesLogitsProcessor(CustomLogitsProcessor):
     
     def apply_mask(self, scores: np.ndarray) -> np.ndarray:
         """Apply mask to scores based on allowed tokens."""
-        masked_scores = np.full_like(scores, -np.inf)
+        masked_scores = np.full_like(scores, np.iinfo(scores.dtype).min, dtype=scores.dtype)
         
         # Convert allowed_tokens to numpy array if it isn't already
         if not isinstance(self.allowed_tokens, np.ndarray):

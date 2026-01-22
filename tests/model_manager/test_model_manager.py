@@ -217,7 +217,8 @@ class TestModelManagerInitialization:
         return ServerConfig(
             model_config_path="",
             log_level=log_level,
-            available_models=available_models
+            available_models=available_models,
+            model_tokenizer_path=""
         )
 
     @patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager')

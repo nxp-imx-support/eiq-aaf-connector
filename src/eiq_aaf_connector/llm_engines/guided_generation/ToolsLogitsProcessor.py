@@ -48,7 +48,7 @@ class ToolsLogitsProcessor(OutlinesLogitsProcessor):
                 
                 if self.guide.is_finished():
                     self.is_active = False
-                    return np.array([self.tokenizer.encode("</tool_call>")])
+                    return np.array(self.tokenizer.encode("</tool_call>"))
                 
                 masked_scores = self.apply_mask(scores)
 
