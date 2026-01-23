@@ -37,6 +37,34 @@ class HfLlm(Llm):
         except Exception as e:
             logger.error(f"Failed to load model {self._name}: {e}")
             raise
+    
+    @override
+    def pre_parse_request(self, request: ChatRequest) -> ChatRequest:
+        """ Pre-parse messages. Squash part-based content into text.
+            and ignore unsupported content types.
+        """
+        request = super().pre_parse_request(request)
+
+        parsed_messages = []
+        for msg in request.messages:
+            if isinstance(msg.content, str):
+                parsed_messages.append(msg)
+            elif isinstance(msg.content, list):
+                # Handle content blocks (text, image, etc.)
+                text_content = ""
+                for part in msg.content:
+                    if isinstance(part, TextContentPart):
+                        text_content += part.text + "\n"
+                    else:
+                        logger.warning(f"Unsupported content type in message: {part.type}")
+                if text_content:
+                    msg.content = text_content
+                    parsed_messages.append(msg)
+            else:
+                parsed_messages.append(msg)
+        request.messages = parsed_messages
+
+        return request
 
     @override
     def prepare_input(self, request: ChatRequest) -> tuple:
