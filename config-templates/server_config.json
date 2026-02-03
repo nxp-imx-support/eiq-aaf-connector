@@ -44,8 +44,8 @@
             "enabled": false
         },
         {
-            "name": "qwen2_5-vl-3b",
-            "description": "Qwen2.5-VL 3B instance with vision and language capabilities.",
+            "name": "qwen2_5-vl-3b-video",
+            "description": "Qwen2.5-VL 3B instance with Video inference capabilities.",
             "type": "qwen_vl",
             "tool_calling": "no",
             "max_prompt_size": 2047,
