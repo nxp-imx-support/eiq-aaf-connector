@@ -85,27 +85,6 @@ class ChatRequest(BaseModel):
         """Set the model context for validation"""
         self._model_info = model_info
         return self
-    
-    @model_validator(mode='after')
-    def validate_content_modality(self, info: ValidationInfo):
-        """Validate content format based on model modality"""
-        if isinstance(info.context, dict):
-
-            is_multimodal = info.context.get('modality', "") != "text"
-
-            for message in self.messages:
-                if message.content is None:
-                    continue
-                    
-                # For unimodal models, content must be a string
-                if not is_multimodal:
-                    if not isinstance(message.content, str):
-                        raise ValueError(
-                            f"Unimodal model '{self.model}' requires message content to be a string, "
-                            f"got {type(message.content).__name__}"
-                        )
-        
-        return self
 
 class ChunkDelta(BaseModel):
     role: Optional[str] = None
@@ -125,11 +104,23 @@ class CompletionsChunk(BaseModel):
     choices: list[ChunkChoice]
 
 class Choice(BaseModel):
+    index: int
     message: ChatMessage
+
+class Usage(BaseModel):
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    prompt_tokens_details: Optional[dict[str, Any]] = None
+    completion_tokens_details: Optional[dict[str, Any]] = None
 
 class ChatResponse(BaseModel):
     id: str
     choices: list[Choice]
+    created: int
+    model: str
+    usage: Optional[Usage] = None
+    object: Literal["chat.completion"] = "chat.completion"
 
 class LlmConfig(BaseModel):
     model_config = ConfigDict(strict=True)

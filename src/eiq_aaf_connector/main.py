@@ -106,11 +106,7 @@ async def chat_completions(req: ChatRequest):
                 media_type="text/event-stream"
             )
         else:
-            result = model.get_full_response(req)
-            response = ChatResponse(
-            id=f"chatcmpl-{uuid.uuid4()}",
-            choices=[Choice(message=result)]
-        )
+            response = model.get_full_response(req)
     
         #  Logging response details when logger is set to DEBUG
         if logger.isEnabledFor(logging.DEBUG):

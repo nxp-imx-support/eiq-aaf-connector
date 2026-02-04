@@ -28,6 +28,7 @@ from .guided_generation import ToolsLogitsProcessor
 from transformers.models.auto.tokenization_auto import AutoTokenizer
 from transformers.generation.streamers import TextIteratorStreamer
 from fastapi import HTTPException, status
+from torch import Tensor as TorchTensor
 
 logger = get_logger(__name__)
 
@@ -222,7 +223,8 @@ class Llm(ABC):
             # Final check for exception after thread completes
             if thread_exception is not None:
                 raise thread_exception
-    def get_full_response(self, request: ChatRequest) -> ChatMessage:
+
+    def get_full_response(self, request: ChatRequest) -> ChatResponse:
         """
         Generate a complete response for the given chat request.
         
@@ -236,8 +238,27 @@ class Llm(ABC):
         
         # Generate full response
         response = "".join(self.response_generator(inputs, tools_schema))
+        if isinstance(self.model._num_input_tokens, TorchTensor):
+            num_input_tokens = int(self._num_input_tokens.numel())  # total elements
+        else:
+            num_input_tokens = int(self.model._num_input_tokens.size)
+
+        num_output_tokens = int(self.model._generated_tokens_count)
         
-        return self.post_parse_request(response)
+        return ChatResponse(
+            id=str(f"chatcmpl-{uuid.uuid4()}"),
+            choices=[Choice(index=0,
+                            message=self.post_parse_request(response)
+                            )
+                    ],
+            created=int(time.time()),
+            model=self.name,
+            usage=Usage(
+                prompt_tokens=num_input_tokens,
+                completion_tokens=num_output_tokens,
+                total_tokens=num_input_tokens + num_output_tokens
+            )
+        )
 
     def get_response_stream(self, request: ChatRequest) -> Generator[str, Any, None]:
         """
