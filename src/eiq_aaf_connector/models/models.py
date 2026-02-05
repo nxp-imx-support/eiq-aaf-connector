@@ -44,10 +44,17 @@ class VideoContentPart(ContentPart):
 # Union type for all content parts
 ContentPartType = Union[TextContentPart, ImageContentPart, VideoContentPart]
 
+class ChatMessageFunction(BaseModel):
+    name: str
+    arguments: str
+
+class ChatMessageToolCall(BaseModel):
+    function: ChatMessageFunction
+
 class ChatMessage(BaseModel):
     role: str
     content: Optional[Union[str, list[ContentPartType]]] = None
-    tool_calls: Optional[list[dict]] = None
+    tool_calls: Optional[list[ChatMessageToolCall]] = None
     
     @model_validator(mode='after')
     def validate_content_exists(self):
@@ -89,7 +96,7 @@ class ChatRequest(BaseModel):
 class ChunkDelta(BaseModel):
     role: Optional[str] = None
     content: Optional[str] = None
-    tool_calls: Optional[list[dict]] = None
+    tool_calls: Optional[list[ChatMessageToolCall]] = None
 
 class ChunkChoice(BaseModel):
     index: int

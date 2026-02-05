@@ -279,7 +279,16 @@ class Llm(ABC):
                 delta = ChunkDelta(content=current_response)
             else:
                 try:
-                    delta = ChunkDelta(tool_calls=[{"function": json.loads(current_response)}])
+                    model_tool_call = json.loads(current_response)
+                    tool_call = ChatMessageToolCall(
+                        function=ChatMessageFunction(
+                            name=model_tool_call["name"],  # Now safe to use direct access
+                            arguments=json.dumps(model_tool_call.get("arguments", {}))
+                        )
+                    )
+                    delta = ChunkDelta(
+                        tool_calls=[tool_call]
+                        )
                 except:
                     logger.warning("Model produced invalidly formed tool call")
                     delta = ChunkDelta(content=current_response)
@@ -310,6 +319,8 @@ class Llm(ABC):
                               To get full streaming functionality, either disable tool calling for this model or use one which supports Native Tool Parsing.
                            """)
             response = self.get_full_response(request)
+            response = response.choices[0].message
+
             if response.content == "":
                 finish_reason = "tool_calls"
             else:

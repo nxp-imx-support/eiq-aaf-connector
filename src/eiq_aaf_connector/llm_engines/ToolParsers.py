@@ -26,8 +26,14 @@ class ToolParser(ABC):
     
     def parse_response(self, response: str) -> ChatMessage:
         try:
-            tool_call = json.loads(response.replace("\\", ""))
-            parsed_response = ChatMessage(role="assistant", content="", tool_calls = [{"function" : tool_call}])
+            model_tool_call = json.loads(response.replace("\\", ""))
+            tool_call = ChatMessageToolCall(
+                function=ChatMessageFunction(
+                    name=model_tool_call["name"],
+                    arguments=json.dumps(model_tool_call.get("arguments", {}))
+                )
+            )
+            parsed_response = ChatMessage(role="assistant", content="", tool_calls = [tool_call])
         except ValueError as e:
             logger.debug("Didn't find tool call. Falling back to chat response")
             logger.debug(e)

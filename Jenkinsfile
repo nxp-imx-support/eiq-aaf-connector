@@ -29,8 +29,8 @@ pipeline {
     environment {
         TARGET_USER = "root"
         PROJECT = "eiq-aaf"
-        APP_DIR = "/${TARGET_USER}/${PROJECT}"
         COMPONENT = "connector"
+        APP_DIR = "/${TARGET_USER}/${PROJECT}/${COMPONENT}/${BUILD_NUMBER}/"
         SUBPROJECT = "${PROJECT}-${COMPONENT}"
         ARCH = "arm64"
         SSH_OPTS = "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -o ServerAliveInterval=60"
@@ -169,6 +169,7 @@ pipeline {
             script {
                 try {
                     remoteExec("pkill -9 connector || true")
+                    remoteExec("rm -rf ${APP_DIR} || true")
                 } catch (Exception e) {
                     echo "Cleanup warning: ${e.message}"
                 }

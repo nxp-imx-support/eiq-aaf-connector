@@ -148,7 +148,7 @@ def test_completion_tool_calling_forced(load_model):
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["id"]
     assert response.json()["choices"][0]["message"]["tool_calls"][0]["function"] == \
-                        {"name": "test_func", "arguments": {"arg1":"val1", "arg2":"val2"}}
+                        {"name": "test_func", "arguments": json.dumps({"arg1":"val1", "arg2":"val2"})}
 
 @pytest.mark.parametrize("load_model", TEST_TOOL_CALLING_MODES, indirect=True)
 def test_completion_tool_calling(load_model):
@@ -194,7 +194,7 @@ def test_completion_tool_calling(load_model):
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["id"]
     assert response.json()["choices"][0]["message"]["tool_calls"][0]["function"]["name"] == "get_current_time_city"
-    assert response.json()["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"] == {"city": "Paris"}
+    assert response.json()["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"] == json.dumps({"city": "Paris"})
 
 
 def test_completion_invalid_content_type():
@@ -831,7 +831,7 @@ def test_streaming_tool_calling_forced(load_model):
     assert tool_call_chunk is not None, "Should receive tool call chunk"
     assert len(tool_call_chunk) > 0, "Tool call chunk should contain data"
     assert tool_call_chunk[0]["function"]["name"] == "test_func"
-    assert tool_call_chunk[0]["function"]["arguments"] == {"arg1":"val1", "arg2":"val2"}
+    assert tool_call_chunk[0]["function"]["arguments"] == json.dumps({"arg1":"val1", "arg2":"val2"})
     
     # Verify finish reason is tool_calls
     assert finish_reason == "tool_calls", f"Expected finish_reason 'tool_calls', got '{finish_reason}'"
@@ -897,7 +897,8 @@ def test_streaming_tool_calling_with_tools(load_model):
     assert tool_call_received, "Should receive tool call in streaming response"
     assert tool_function_data is not None
     assert tool_function_data["name"] == "get_current_time_city"
-    assert tool_function_data["arguments"]["city"] == "Paris"
+    tool_function_args = json.loads(tool_function_data["arguments"])
+    assert tool_function_args["city"] == "Paris"
 
 @pytest.mark.parametrize("load_model", ["non-native"], indirect=True)
 def test_streaming_non_native_tool_parser_warning(load_model):

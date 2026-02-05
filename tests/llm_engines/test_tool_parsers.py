@@ -3,9 +3,10 @@ from unittest.mock import Mock, patch
 import logging
 
 from src.eiq_aaf_connector.llm_engines.ToolParsers import ToolParser, NonNativeParser, NativeToolParser, ToolParserFactory
-from src.eiq_aaf_connector.models.models import ChatMessage, ChatRequest
+from src.eiq_aaf_connector.models.models import ChatMessage, ChatRequest, ChatMessageToolCall
 
 from tests.common import *
+import json
 
 # Mock classes for testing
 class MockChatRequest(ChatRequest):
@@ -57,11 +58,11 @@ class TestNonNativeParser:
         
         result = self.parser.parse_response(response)
         
-        expected_tool_call = {"name": "test_function", "arguments": {"param": "value"}}
+        expected_tool_call = {"name": "test_function", "arguments": json.dumps({"param": "value"})}
         mock_chat_message.assert_called_once_with(
             role="assistant", 
             content="", 
-            tool_calls=[{"function": expected_tool_call}]
+            tool_calls=[ChatMessageToolCall.model_validate({"function": expected_tool_call})]
         )
         assert result == mock_instance
     
@@ -91,11 +92,11 @@ class TestNonNativeParser:
         
         result = self.parser.parse_response(response)
         
-        expected_tool_call = {"name": "test_function", "arguments": {"param": "value"}}
+        expected_tool_call = {"name": "test_function", "arguments": json.dumps({"param": "value"})}
         mock_chat_message.assert_called_once_with(
             role="assistant", 
             content="", 
-            tool_calls=[{"function": expected_tool_call}]
+            tool_calls=[ChatMessageToolCall.model_validate({"function": expected_tool_call})]
         )
         assert result == mock_instance
 
@@ -246,11 +247,11 @@ class TestToolParserAbstractBase:
         # Call the base class method directly
         result = ToolParser.parse_response(parser, response)
         
-        expected_tool_call = {"name": "test_func", "arguments": {"key": "value"}}
+        expected_tool_call = {"name": "test_func", "arguments": json.dumps({"key": "value"})}
         mock_chat_message.assert_called_once_with(
             role="assistant", 
             content="", 
-            tool_calls=[{"function": expected_tool_call}]
+            tool_calls=[ChatMessageToolCall.model_validate({"function": expected_tool_call})]
         )
         assert result == mock_instance
     
