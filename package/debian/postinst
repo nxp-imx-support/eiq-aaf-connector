@@ -8,6 +8,7 @@ python3 -m pip install uv
 uv venv /usr/share/llm/.connector-venv
 source /usr/share/llm/.connector-venv/bin/activate
 
+uv pip install --no-progress /usr/share/python-wheels/optimum_ara-2.0.0.1-py3-none-any.whl
 uv pip install --no-progress /usr/share/python-wheels/eiq_aaf_connector-2.0.0-py3-none-any.whl
 
 deactivate
