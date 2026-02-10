@@ -143,6 +143,121 @@ pipeline {
                 }
             }
         }
+
+        stage('Build Deb') {
+            steps {
+                script {
+                    sh "make configure"
+                    sh "make build"
+                }
+            }
+        }
+
+        stage('Deploy Deb to Board') {
+            steps {
+                script {
+                    def debFile = sh(
+                        script: "ls build/deb/*.deb | head -n 1",
+                        returnStdout: true
+                    ).trim()
+                    
+                    def debFileName = sh(
+                        script: "basename ${debFile}",
+                        returnStdout: true
+                    ).trim()
+                    
+                    echo "Found .deb file: ${debFileName}"
+                    
+                    archiveArtifacts artifacts: "${debFile}", fingerprint: true
+                    
+                    remoteCopy(
+                        debFile,
+                        "${APP_DIR}/${debFileName}"
+                    )
+                    
+                    remoteExec("""
+                        cd ${APP_DIR}
+                        dpkg -i ${debFileName}
+                    """)
+                }
+            }
+        }
+
+        stage('Basic test on deb') {
+            steps {
+                script {
+
+
+
+                    try {
+                        remoteExec("""
+                            cd ${APP_DIR}
+                            cat > update_config.py << 'PYTHON_EOF'
+import json
+
+with open('/usr/share/eiq/aaf_connector/server_config.json', 'r') as f:
+    config = json.load(f)
+
+for entry in config['available_models']:
+    if entry.get('name') == 'qwen2_5-7b':
+        entry['enabled'] = True
+
+with open('/usr/share/eiq/aaf_connector/server_config.json', 'w') as f:
+    json.dump(config, f, indent=2)
+PYTHON_EOF
+                            python3 update_config.py
+                            rm update_config.py
+                        """)
+                        
+                        // Start connector in background with proper detachment
+                        remoteExec("""
+                            source /usr/share/llm/.connector-venv/bin/activate
+                            nohup connector > ${APP_DIR}/connector.log 2>&1 &
+                            sleep 10
+                        """)
+                        
+                        // Wait for connector to be ready
+                        remoteExec("""
+                            timeout 360 bash -c 'until curl -s http://127.0.0.1:8000/v1/models > /dev/null; do sleep 5; done' || {
+                                echo "Connector failed to start within 300 seconds"
+                                exit 1
+                            }
+                        """)
+
+                        sh """
+                            cat > test_request.json << 'JSONEOF'
+{
+  "model": "qwen2_5-7b",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Who are you?"
+    }
+  ]
+}
+JSONEOF
+                        """
+                        
+                        remoteCopy("test_request.json", "${APP_DIR}/test_request.json")
+
+                        // Send test request
+                        remoteExec("""
+                            curl -H 'Content-Type: application/json' -d @${APP_DIR}/test_request.json -X POST http://127.0.0.1:8000/v1/chat/completions
+                        """)
+                    } finally {
+                        // Always stop connector after test
+                        remoteExec("pkill -9 connector || true")
+                        
+                        // Optionally collect connector logs
+                        remoteCopy(
+                            "${APP_DIR}/connector.log",
+                            "logs/connector_deb_test_${BUILD_NUMBER}.log",
+                            true
+                        )
+                    }
+                }
+            }
+        }
     }
 
     post {

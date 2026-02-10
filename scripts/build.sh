@@ -8,7 +8,7 @@ echo "Updating git submodules..."
 git submodule update --init --recursive
 
 # Get the current directory name for package naming
-PACKAGE_NAME=$(basename $(pwd))
+PACKAGE_NAME="eiq-aaf-connector"
 CURRENT_DIR=$(pwd)
 
 # Build the Debian package
