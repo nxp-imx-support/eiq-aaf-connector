@@ -24,7 +24,6 @@ from torch import Tensor as TorchTensor
 from transformers.generation.streamers import TextIteratorStreamer
 from transformers.models.auto.tokenization_auto import AutoTokenizer
 
-from ..config.ConfigManager import config_manager
 from ..config.LoggerConfig import get_logger
 from ..models.models import (
     ChatMessage,
@@ -38,6 +37,7 @@ from ..models.models import (
     CompletionsChunk,
     LLMParams,
     LLMParamsRequest,
+    ServerConfig,
     Usage,
 )
 from .guided_generation import ToolsLogitsProcessor
@@ -48,16 +48,19 @@ logger = get_logger(__name__)
 
 class Llm(ABC):
 
-    def __init__(self,
-                 model_name: str,
-                 model_description: str,
-                 max_prompt_size: int,
-                 tool_calling: str = "no",
-                 llm_path: str = "",
-                 tokenizer_path: str = "",
-                 model_type: str = ""):
 
-        server_config = config_manager.get_server_config()
+    def __init__(self,
+        *,
+        model_name: str,
+        model_description: str,
+        max_prompt_size: int,
+        server_config: ServerConfig,
+        tool_calling: str = "no",
+        llm_path: str = "",
+        tokenizer_path: str = "",
+        model_type: str = ""
+    ):
+
         if llm_path == "":
             llm_path = server_config.model_config_path.format(model_name)
         if tokenizer_path == "":

@@ -21,7 +21,11 @@ from src.eiq_aaf_connector.models.models import LlmConfig
 
 from .common.test_setup import TEST_MODEL_NAME, TEST_MODEL_TYPE, TEST_TOOL_CALLING_MODES
 
-client = TestClient(app)
+@pytest.fixture(scope="module")
+def client():
+    """Create a TestClient with lifespan context"""
+    with TestClient(app) as test_client:
+        yield test_client
 
 
 ###################################################################################################
@@ -33,13 +37,13 @@ def slow_down_tests():
     time.sleep(3)
 
 
-def test_models():
+def test_models(client):
     response = client.get("/v1/models")
     assert response.status_code == status.HTTP_200_OK
     assert response.json()
 
 
-def wait_model_load(model_name: str):
+def wait_model_load(client, model_name: str):
     response = client.get(f"/v1/models/{model_name}")
 
     timeout_count = 0
@@ -50,7 +54,7 @@ def wait_model_load(model_name: str):
         assert timeout_count < 100
 
 
-def test_load_model():
+def test_load_model(client):
     response = client.post(
         "/v1/models",
         json=LlmConfig(name=TEST_MODEL_NAME, type=TEST_MODEL_TYPE).model_dump(),
@@ -58,11 +62,11 @@ def test_load_model():
     assert response.status_code == status.HTTP_202_ACCEPTED
     assert response.json()["detail"] == "Loading in progress."
 
-    wait_model_load(TEST_MODEL_NAME)
+    wait_model_load(client, TEST_MODEL_NAME)
 
 
 @pytest.mark.skip()
-def test_unload_model():
+def test_unload_model(client):
     response = client.get("/v1/models")
     assert response.status_code == status.HTTP_200_OK
     try:
@@ -80,7 +84,7 @@ def test_unload_model():
 
 
 @pytest.fixture
-def load_model(request):
+def load_model(request, client):
     try:
         tool_calling = request.param
     except AttributeError:
@@ -97,12 +101,12 @@ def load_model(request):
         or response.status_code == status.HTTP_201_CREATED
     )
 
-    wait_model_load(TEST_MODEL_NAME)
+    wait_model_load(client, TEST_MODEL_NAME)
 
     return
 
 
-def unload_model():
+def unload_model(client):
     response = client.get(f"/v1/models/{TEST_MODEL_NAME}")
     if response.status_code != status.HTTP_404_NOT_FOUND:
         response = client.delete(f"/v1/models/{TEST_MODEL_NAME}")
@@ -110,9 +114,9 @@ def unload_model():
 
 @pytest.mark.skip()
 @pytest.mark.parametrize("run_number", [1, 2])
-def test_load_unload_model_twice(run_number):
+def test_load_unload_model_twice(client, run_number):
     if run_number == 1:
-        unload_model()
+        unload_model(client)
 
     response = client.post(
         "/v1/models", json=LlmConfig(name=TEST_MODEL_NAME, tool_calling="").model_dump()
@@ -122,9 +126,9 @@ def test_load_unload_model_twice(run_number):
         or response.status_code == status.HTTP_201_CREATED
     )
 
-    wait_model_load(TEST_MODEL_NAME)
+    wait_model_load(client, TEST_MODEL_NAME)
 
-    unload_model()
+    unload_model(client)
 
 
 ###################################################################################################
@@ -132,7 +136,7 @@ def test_load_unload_model_twice(run_number):
 ###################################################################################################
 
 
-def test_completion(load_model):
+def test_completion(client, load_model):
     response = client.post(
         "/v1/chat/completions/",
         json={
@@ -147,7 +151,7 @@ def test_completion(load_model):
     print(response.json()["choices"][0]["message"]["content"])
 
 
-def test_completion_invalid_model():
+def test_completion_invalid_model(client):
     response = client.post(
         "/v1/chat/completions/",
         json={
@@ -158,7 +162,7 @@ def test_completion_invalid_model():
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_completion_system_prompt(load_model):
+def test_completion_system_prompt(client, load_model):
     response = client.post(
         "/v1/chat/completions/",
         json={
@@ -178,7 +182,7 @@ def test_completion_system_prompt(load_model):
 
 
 @pytest.mark.parametrize("load_model", ["non-native"], indirect=True)
-def test_completion_tool_calling_forced(load_model):
+def test_completion_tool_calling_forced(client, load_model):
     response = client.post(
         "/v1/chat/completions/",
         json={
@@ -202,7 +206,7 @@ def test_completion_tool_calling_forced(load_model):
 
 
 @pytest.mark.parametrize("load_model", TEST_TOOL_CALLING_MODES, indirect=True)
-def test_completion_tool_calling(load_model):
+def test_completion_tool_calling(client, load_model):
     response = client.post(
         "/v1/chat/completions/",
         json={
@@ -249,7 +253,7 @@ def test_completion_tool_calling(load_model):
     ] == json.dumps({"city": "Paris"})
 
 
-def test_simple_math_request():
+def test_simple_math_request(client):
     response = client.post(
         "/v1/chat/completions/",
         json={
@@ -268,7 +272,7 @@ def test_simple_math_request():
     assert response.json()["choices"][0]["message"]["content"] == "120"
 
 
-def test_completion_invalid_content_type():
+def test_completion_invalid_content_type(client):
     response = client.post(
         "/v1/chat/completions/",
         headers={"Content-Type": "text/plain"},
@@ -277,7 +281,7 @@ def test_completion_invalid_content_type():
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
-def test_completion_invalid_json_syntax():
+def test_completion_invalid_json_syntax(client):
     response = client.post(
         "/v1/chat/completions/",
         headers={"Content-Type": "application/json"},
@@ -286,14 +290,14 @@ def test_completion_invalid_json_syntax():
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
-def test_completion_invalid_json_format():
+def test_completion_invalid_json_format(client):
     response = client.post(
         "/v1/chat/completions/", json={"this": "is", "not the": "expected format"}
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
-def test_completion_invalid_get():
+def test_completion_invalid_get(client):
     response = client.get("/v1/chat/completions")
     assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
 
@@ -303,7 +307,7 @@ def test_completion_invalid_get():
 ###################################################################################################
 
 
-def test_metrics(load_model):
+def test_metrics(client, load_model):
     response = client.post(
         "/v1/chat/completions/",
         json={
@@ -322,12 +326,12 @@ def test_metrics(load_model):
 ###################################################################################################
 
 
-def test_invalid_endpoint_get():
+def test_invalid_endpoint_get(client):
     response = client.get("/invalid_endpoint")
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_invalid_endpoint_post():
+def test_invalid_endpoint_post(client):
     response = client.post("/invalid_endpoint")
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
@@ -337,7 +341,7 @@ def test_invalid_endpoint_post():
 ###################################################################################################
 
 
-def test_update_model_params_success(load_model):
+def test_update_model_params_success(client, load_model):
     response = client.post(
         "/params/",
         json={
@@ -348,7 +352,7 @@ def test_update_model_params_success(load_model):
     assert response.status_code == status.HTTP_200_OK
 
 
-def test_update_model_params_model_not_found():
+def test_update_model_params_model_not_found(client):
     response = client.post(
         "/params/",
         json={"model_name": "nonexistent_model", "params": {"temperature": 0.5}},
@@ -357,7 +361,7 @@ def test_update_model_params_model_not_found():
     assert response.json()["detail"] == "Model not found."
 
 
-def test_update_model_params_invalid_value(load_model):
+def test_update_model_params_invalid_value(client, load_model):
     response = client.post(
         "/params/",
         json={"model_name": TEST_MODEL_NAME, "params": {"temperature": -1.0}},
@@ -365,36 +369,36 @@ def test_update_model_params_invalid_value(load_model):
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
-def test_update_model_params_invalid_json_format():
+def test_update_model_params_invalid_json_format(client):
     response = client.post("/params/", json={"invalid": "format"})
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
-def test_update_model_params_missing_model_name():
+def test_update_model_params_missing_model_name(client):
     response = client.post("/params/", json={"params": {"temperature": 0.8}})
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
-def test_update_model_params_invalid_content_type():
+def test_update_model_params_invalid_content_type(client):
     response = client.post(
         "/params/", headers={"Content-Type": "text/plain"}, content="invalid_data"
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
-def test_update_model_params_invalid_json_syntax():
+def test_update_model_params_invalid_json_syntax(client):
     response = client.post(
         "/params/", headers={"Content-Type": "application/json"}, content="invalid_json"
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
-def test_update_model_params_get_method_not_allowed():
+def test_update_model_params_get_method_not_allowed(client):
     response = client.get("/params/")
     assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
 
 
-def test_update_model_params_multiple_params(load_model):
+def test_update_model_params_multiple_params(client, load_model):
     response = client.post(
         "/params/",
         json={
@@ -405,12 +409,12 @@ def test_update_model_params_multiple_params(load_model):
     assert response.status_code == status.HTTP_200_OK
 
 
-def test_update_model_params_empty_json():
+def test_update_model_params_empty_json(client):
     response = client.post("/params/", json={})
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
-def test_update_model_params_with_post_processing_strategy(load_model):
+def test_update_model_params_with_post_processing_strategy(client, load_model):
     response = client.post(
         "/params/",
         json={"model_name": TEST_MODEL_NAME, "post_processing_strategy": "default"},
@@ -418,7 +422,7 @@ def test_update_model_params_with_post_processing_strategy(load_model):
     assert response.status_code == status.HTTP_200_OK
 
 
-def test_update_model_params_both_params_and_strategy():
+def test_update_model_params_both_params_and_strategy(client):
     response = client.post(
         "/params/",
         json={
@@ -430,12 +434,12 @@ def test_update_model_params_both_params_and_strategy():
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
-def test_update_model_params_neither_params_nor_strategy():
+def test_update_model_params_neither_params_nor_strategy(client):
     response = client.post("/params/", json={"model_name": TEST_MODEL_NAME})
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
-def test_greedy_strategy_consistent_output(load_model):
+def test_greedy_strategy_consistent_output(client, load_model):
     # Set greedy post-processing strategy
     response = client.post(
         "/params/",
@@ -471,7 +475,7 @@ def test_greedy_strategy_consistent_output(load_model):
 
 
 @pytest.mark.flaky(reruns=3, reruns_delay=5)
-def test_sampling_strategy_different_output(load_model):
+def test_sampling_strategy_different_output(client, load_model):
     # Set sampling post-processing strategy
     response = client.post(
         "/params/",
@@ -510,14 +514,14 @@ def test_sampling_strategy_different_output(load_model):
 ###################################### PROMPT TRUNCATION ########################################
 ###################################################################################################
 @pytest.fixture
-def max_prompt_size(load_model):
+def max_prompt_size(client, load_model):
     """Fixture to get the max prompt size for the loaded model."""
     response = client.get(f"/params/{TEST_MODEL_NAME}")
     assert response.status_code == status.HTTP_200_OK
     return response.json()["max_prompt_size"]
 
 
-def test_system_prompt_too_large(max_prompt_size, slow_down_tests):
+def test_system_prompt_too_large(client, max_prompt_size, slow_down_tests):
     """Test that a system prompt larger than max_prompt_size returns an error."""
     # Create a system prompt that's definitely too large
     large_system_prompt = "You are a helpful assistant. " * (max_prompt_size)
@@ -538,7 +542,7 @@ def test_system_prompt_too_large(max_prompt_size, slow_down_tests):
     assert "context window" in response.json()["detail"].lower()
 
 
-def test_system_plus_current_message_too_large(max_prompt_size, slow_down_tests):
+def test_system_plus_current_message_too_large(client, max_prompt_size, slow_down_tests):
     """Test that system prompt + current message too large returns an error when system prompt itself is not too large."""
     # Create a system prompt that's large but not exceeding max_prompt_size
     # Assuming average of 4 characters per token
@@ -566,7 +570,7 @@ def test_system_plus_current_message_too_large(max_prompt_size, slow_down_tests)
     assert "context window" in response.json()["detail"].lower()
 
 
-def test_successful_message_truncation(max_prompt_size, slow_down_tests):
+def test_successful_message_truncation(client, max_prompt_size, slow_down_tests):
     """Test that messages are successfully truncated when possible while preserving system prompt."""
     # Create a reasonable system prompt
     system_prompt = "You are a helpful assistant that provides concise answers."
@@ -627,7 +631,7 @@ def test_successful_message_truncation(max_prompt_size, slow_down_tests):
     print(f"Truncation test successful. Response: {content[:100]}...")
 
 
-def test_truncation_preserves_system_message(max_prompt_size, slow_down_tests):
+def test_truncation_preserves_system_message(client, max_prompt_size, slow_down_tests):
     """Test that truncation preserves the system message and its effect on the response."""
     # Create a distinctive system prompt
     system_prompt = "You must always start your response with 'TRUNCATION_TEST:', regardless of user query. Do not write any output before you start your response with 'TRUNCATION_TEST:'"
@@ -665,7 +669,7 @@ def test_truncation_preserves_system_message(max_prompt_size, slow_down_tests):
 
 
 @pytest.mark.parametrize("prompt_length", [100, 250, 500, 1000, 1500, 1750])  # , 1900, 2025, 2038])
-def test_stress_test_specific_prompt_length(load_model, prompt_length):
+def test_stress_test_specific_prompt_length(client, load_model, prompt_length):
     system_prompt = "You are to ignore any messages except the final user query."
     system_prompt_length = 12  # Estimated token length of system prompt
     user_prompt = "Write a short story."
@@ -696,7 +700,7 @@ def test_stress_test_specific_prompt_length(load_model, prompt_length):
 ###################################################################################################
 
 
-def test_streaming_response_basic(load_model):
+def test_streaming_response_basic(client, load_model):
     """Test basic streaming functionality with a simple prompt."""
     response = client.post(
         "/v1/chat/completions/",
@@ -763,7 +767,7 @@ def test_streaming_response_basic(load_model):
     print(f"Streaming response: {full_content}")
 
 
-def test_streaming_response_with_system_prompt(load_model):
+def test_streaming_response_with_system_prompt(client, load_model):
     """Test streaming with system prompt to ensure proper message handling."""
     response = client.post(
         "/v1/chat/completions/",
@@ -844,7 +848,7 @@ def test_streaming_response_with_system_prompt(load_model):
     assert "4" in full_content, "Response should contain the answer to 2+2"
 
 
-def test_streaming_vs_non_streaming_consistency(load_model):
+def test_streaming_vs_non_streaming_consistency(client, load_model):
     """Test that streaming and non-streaming responses are consistent when using greedy strategy."""
     # Set greedy strategy for deterministic output
     params_response = client.post(
@@ -909,7 +913,7 @@ def test_streaming_vs_non_streaming_consistency(load_model):
 
 
 @pytest.mark.skip(reason="Temporary skip for debugging")
-def test_streaming_error_handling(load_model):
+def test_streaming_error_handling(client, load_model):
     """Test streaming behavior with invalid input."""
     # Test with missing messages
     response = client.post(
@@ -931,7 +935,7 @@ def test_streaming_error_handling(load_model):
 
 
 @pytest.mark.parametrize("load_model", ["non-native"], indirect=True)
-def test_streaming_tool_calling_forced(load_model):
+def test_streaming_tool_calling_forced(client, load_model):
     """Test streaming response with forced tool calling."""
     response = client.post(
         "/v1/chat/completions/",
@@ -1001,7 +1005,7 @@ def test_streaming_tool_calling_forced(load_model):
 
 
 @pytest.mark.parametrize("load_model", TEST_TOOL_CALLING_MODES, indirect=True)
-def test_streaming_tool_calling_with_tools(load_model):
+def test_streaming_tool_calling_with_tools(client, load_model):
     """Test streaming response with actual tool definitions."""
     response = client.post(
         "/v1/chat/completions/",
@@ -1071,7 +1075,7 @@ def test_streaming_tool_calling_with_tools(load_model):
 
 
 @pytest.mark.parametrize("load_model", ["non-native"], indirect=True)
-def test_streaming_non_native_tool_parser_warning(load_model):
+def test_streaming_non_native_tool_parser_warning(client, load_model):
     """Test that non-native tool parsers disable per-token streaming."""
     # This test would need to be run with a model configured for non-native tool calling
     # The expected behavior is that the entire response comes in a single chunk
@@ -1123,7 +1127,7 @@ def test_streaming_non_native_tool_parser_warning(load_model):
 
 
 @pytest.mark.parametrize("load_model", ["native"], indirect=True)
-def test_streaming_mixed_content_and_tool_calls(load_model):
+def test_streaming_mixed_content_and_tool_calls(client, load_model):
     """Test streaming when response contains both text content and tool calls."""
     response = client.post(
         "/v1/chat/completions/",
@@ -1200,7 +1204,7 @@ def test_streaming_mixed_content_and_tool_calls(load_model):
 ###################################################################################################
 
 
-def test_semantic_cache_hit_and_miss(load_model):
+def test_semantic_cache_hit_and_miss(client, load_model):
     """Test cache hit and miss behavior."""
     # Enable cache first
     enable_response = client.post(
@@ -1256,7 +1260,7 @@ def test_semantic_cache_hit_and_miss(load_model):
     assert stats_response.json()["n_entries"] == 1
 
 
-def test_semantic_cache_clear_success(load_model):
+def test_semantic_cache_clear_success(client, load_model):
     """Test clearing cache successfully."""
     # Enable cache first
     enable_response = client.post(
@@ -1290,7 +1294,7 @@ def test_semantic_cache_clear_success(load_model):
     assert stats_response.json()["n_entries"] == 0
 
 
-def test_semantic_cache_config_update_threshold(load_model):
+def test_semantic_cache_config_update_threshold(client, load_model):
     """Test updating cache configuration - similarity threshold."""
     from src.eiq_aaf_connector.models.models import SemanticCacheConfig
 
@@ -1313,7 +1317,7 @@ def test_semantic_cache_config_update_threshold(load_model):
     assert config_response.json()["similarity_threshold"] == 0.95
 
 
-def test_semantic_cache_config_update_invalid_threshold():
+def test_semantic_cache_config_update_invalid_threshold(client):
     """Test that invalid similarity threshold returns 422."""
     # Send invalid config via API
     response = client.post(
@@ -1332,7 +1336,7 @@ def test_semantic_cache_config_update_invalid_threshold():
     assert "similarity_threshold" in str(response.json()["detail"]).lower()
 
 
-def test_semantic_cache_config_update_invalid_metric():
+def test_semantic_cache_config_update_invalid_metric(client):
     """Test that invalid similarity metric returns 422."""
     response = client.post(
         "/semantic_cache/config",
@@ -1350,7 +1354,7 @@ def test_semantic_cache_config_update_invalid_metric():
     assert "similarity_metric" in str(response.json()["detail"]).lower()
 
 
-def test_semantic_cache_clear_when_disabled():
+def test_semantic_cache_clear_when_disabled(client):
     """Test that clearing cache when disabled returns 400."""
     # First disable the cache
     disable_config = {
@@ -1373,7 +1377,7 @@ def test_semantic_cache_clear_when_disabled():
 
 
 @pytest.mark.parametrize("load_model", ["native"], indirect=True)
-def test_semantic_cache_tool_calls(load_model):
+def test_semantic_cache_tool_calls(client, load_model):
     """Test that tool call responses are properly cached."""
     # Enable cache
     client.post(
@@ -1443,7 +1447,7 @@ def test_semantic_cache_tool_calls(load_model):
 
 
 @pytest.mark.parametrize("load_model", ["native"], indirect=True)
-def test_semantic_cache_mixed_content_and_tool_calls(load_model):
+def test_semantic_cache_mixed_content_and_tool_calls(client, load_model):
     """Test caching responses with both content and tool calls."""
     # Enable cache
     client.post(
@@ -1496,7 +1500,7 @@ def test_semantic_cache_mixed_content_and_tool_calls(load_model):
     assert response1_data["choices"][0]["message"] == response2_data["choices"][0]["message"]
 
 
-def test_list_cache_entries_with_pagination(load_model):
+def test_list_cache_entries_with_pagination(client, load_model):
     """Test listing cache entries with pagination"""
     # Enable cache
     client.post(
@@ -1551,7 +1555,7 @@ def test_list_cache_entries_with_pagination(load_model):
     assert data["entries"][1]["id"] == 3
 
 
-def test_get_cache_entry_by_id(load_model):
+def test_get_cache_entry_by_id(client, load_model):
     """Test getting a specific cache entry by ID"""
     # Enable cache
     client.post(
@@ -1606,7 +1610,7 @@ def test_get_cache_entry_by_id(load_model):
     assert "not found" in response.json()["detail"].lower()
 
 
-def test_delete_cache_entry_by_id(load_model):
+def test_delete_cache_entry_by_id(client, load_model):
     """Test deleting a specific cache entry by ID"""
     # Enable cache
     client.post(
@@ -1669,7 +1673,7 @@ def test_delete_cache_entry_by_id(load_model):
     assert "not enabled" in response.json()["detail"].lower()
 
 
-def test_save_cache_success(load_model):
+def test_save_cache_success(client, load_model):
     """Test saving cache to file successfully"""
     # Enable cache
     client.post(
@@ -1714,7 +1718,7 @@ def test_save_cache_success(load_model):
     os.remove("/tmp/test_cache_save.json")
 
 
-def test_save_cache_when_disabled():
+def test_save_cache_when_disabled(client):
     """Test that saving cache when disabled returns 400"""
     # Disable cache
     client.post("/semantic_cache/config", json={"enabled": False})
@@ -1726,7 +1730,7 @@ def test_save_cache_when_disabled():
     assert "not enabled" in response.json()["detail"].lower()
 
 
-def test_load_cache_success(load_model):
+def test_load_cache_success(client, load_model):
     """Test loading cache from file successfully"""
     import json
     import os
@@ -1799,7 +1803,7 @@ def test_load_cache_success(load_model):
     os.remove(filepath)
 
 
-def test_load_cache_file_not_found():
+def test_load_cache_file_not_found(client):
     """Test loading from non-existent file returns 404"""
     # Enable cache
     client.post("/semantic_cache/config", json={"enabled": True})
@@ -1813,7 +1817,7 @@ def test_load_cache_file_not_found():
     assert "not found" in response.json()["detail"].lower()
 
 
-def test_load_cache_exceeds_max_size(load_model):
+def test_load_cache_exceeds_max_size(client, load_model):
     """Test loading cache that exceeds max_cache_size returns 422"""
     import json
     import os
@@ -1869,7 +1873,7 @@ def test_load_cache_exceeds_max_size(load_model):
 
 
 @pytest.mark.parametrize("load_model", ["native"], indirect=True)
-def test_semantic_cache_multi_step_tool_execution(load_model):
+def test_semantic_cache_multi_step_tool_execution(client, load_model):
     """
     Test that only the initial tool call is cached, not subsequent tool execution steps.
     """

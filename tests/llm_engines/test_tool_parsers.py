@@ -153,11 +153,11 @@ class TestNativeToolParser:
     @patch("src.eiq_aaf_connector.llm_engines.ToolParsers.ToolParser.parse_response")
     def test_parse_response_without_tool_tags(self, mock_super_parse):
         """Test parsing response without tool call tags"""
-        mock_result = Mock()
+        Mock()
 
         response = "Regular response without tool calls"
 
-        result = self.parser.parse_response(response)
+        self.parser.parse_response(response)
 
         mock_super_parse.assert_not_called()
 

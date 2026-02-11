@@ -28,13 +28,13 @@ class LlmFactory:
 
     @staticmethod
     def create(type: str, params: dict) -> Llm | None:
-        creator = LlmFactory.__typesMapping[type]
+        creator = LlmFactory.__typesMapping.get(type)
         if creator:
             try:
                 return creator(**params)
             except Exception as e:
-                logger.error(f"""Error instantiating object for model
+                logger.error(f'''Error instantiating object for model
                              with params {params} and error {e}.
-                             """)
+                             ''')
                 return None
         return None

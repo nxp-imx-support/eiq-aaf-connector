@@ -28,7 +28,11 @@ from .common.test_setup import (
     TEST_QWEN_VL_VIDEO_MODEL_TYPE,
 )
 
-client = TestClient(app)
+@pytest.fixture(scope="module")
+def client():
+    """Create a TestClient with lifespan context"""
+    with TestClient(app) as test_client:
+        yield test_client
 
 # Test asset paths - these should be created in the tests/assets directory
 ASSETS_DIR = Path(__file__).parent / "assets"
@@ -43,7 +47,7 @@ IMAGE_PATH = ASSETS_DIR / "test_image.jpg"  # Simple test image
 ###################################################################################################
 
 
-def wait_model_load(model_name: str, timeout: int = 100):
+def wait_model_load(client, model_name: str, timeout: int = 100):
     """Wait for model to finish loading."""
     response = client.get(f"/v1/models/{model_name}")
 
@@ -55,7 +59,7 @@ def wait_model_load(model_name: str, timeout: int = 100):
         assert timeout_count < timeout, f"Model loading timed out after {timeout * 5} seconds"
 
 
-def unload_model(model_name: str):
+def unload_model(client, model_name: str):
     """Unload a model if it's loaded."""
     response = client.get(f"/v1/models/{model_name}")
     if response.status_code != status.HTTP_404_NOT_FOUND:
@@ -134,7 +138,7 @@ def check_assets():
 
 
 @pytest.fixture(scope="module")
-def load_qwen_vl_model(check_assets):
+def load_qwen_vl_model(client, check_assets):
     """Load QwenVL model once for all tests in the module."""
 
     # Load the QwenVL model
@@ -148,12 +152,12 @@ def load_qwen_vl_model(check_assets):
     )
 
     assert response.status_code in [status.HTTP_202_ACCEPTED, status.HTTP_201_CREATED]
-    wait_model_load(TEST_QWEN_VL_VIDEO_MODEL_NAME)
+    wait_model_load(client, TEST_QWEN_VL_VIDEO_MODEL_NAME)
 
     yield
 
     # Cleanup: unload model after all tests
-    unload_model(TEST_QWEN_VL_VIDEO_MODEL_NAME)
+    unload_model(client, TEST_QWEN_VL_VIDEO_MODEL_NAME)
 
 
 @pytest.fixture
@@ -168,9 +172,9 @@ def slow_down_tests():
 ###################################################################################################
 
 
-def test_qwen_vl_model_loading(check_assets):
+def test_qwen_vl_model_loading(client, check_assets):
     """Test that QwenVL model can be loaded successfully."""
-    unload_model(TEST_QWEN_VL_VIDEO_MODEL_NAME)
+    unload_model(client, TEST_QWEN_VL_VIDEO_MODEL_NAME)
 
     response = client.post(
         "/v1/models",
@@ -180,7 +184,7 @@ def test_qwen_vl_model_loading(check_assets):
     assert response.status_code == status.HTTP_202_ACCEPTED
     assert response.json()["detail"] == "Loading in progress."
 
-    wait_model_load(TEST_QWEN_VL_VIDEO_MODEL_NAME)
+    wait_model_load(client, TEST_QWEN_VL_VIDEO_MODEL_NAME)
 
     # Verify model is ready
     response = client.get(f"/v1/models/{TEST_QWEN_VL_VIDEO_MODEL_NAME}")
@@ -188,7 +192,7 @@ def test_qwen_vl_model_loading(check_assets):
     assert response.json()["data"]["ready"] == True
 
 
-def test_qwen_vl_model_info(load_qwen_vl_model):
+def test_qwen_vl_model_info(client, load_qwen_vl_model):
     """Test retrieving model information."""
     response = client.get(f"/v1/models/{TEST_QWEN_VL_VIDEO_MODEL_NAME}")
 
@@ -202,7 +206,7 @@ def test_qwen_vl_model_info(load_qwen_vl_model):
 ###################################################################################################
 
 
-def test_single_message_video_file_path(load_qwen_vl_model, slow_down_tests):
+def test_single_message_video_file_path(client, load_qwen_vl_model, slow_down_tests):
     """Test request with single message containing video as file path."""
     response = client.post(
         "/v1/chat/completions/",
@@ -235,7 +239,7 @@ def test_single_message_video_file_path(load_qwen_vl_model, slow_down_tests):
     print(f"Video description (file path): {content}")
 
 
-def test_single_message_video_data_uri(load_qwen_vl_model, slow_down_tests):
+def test_single_message_video_data_uri(client, load_qwen_vl_model, slow_down_tests):
     """Test request with single message containing video as data URI."""
     video_data_uri = video_to_data_uri(VIDEO_SHORT_PATH)
 
@@ -264,7 +268,7 @@ def test_single_message_video_data_uri(load_qwen_vl_model, slow_down_tests):
     print(f"Video description (data URI): {content}")
 
 
-def test_single_message_long_video(load_qwen_vl_model, slow_down_tests):
+def test_single_message_long_video(client, load_qwen_vl_model, slow_down_tests):
     """Test that long videos are preprocessed correctly (should be converted to 8s, 2 FPS, 336x336)."""
     response = client.post(
         "/v1/chat/completions/",
@@ -299,7 +303,7 @@ def test_single_message_long_video(load_qwen_vl_model, slow_down_tests):
 ###################################################################################################
 
 
-def test_metrics(load_qwen_vl_model, slow_down_tests):
+def test_metrics(client, load_qwen_vl_model, slow_down_tests):
     """Test request with single message containing video as file path, then retrieve metrics."""
     response = client.post(
         "/v1/chat/completions/",
@@ -334,7 +338,7 @@ def test_metrics(load_qwen_vl_model, slow_down_tests):
 ###################################################################################################
 
 
-def test_multi_message_conversation_video_in_last(load_qwen_vl_model, slow_down_tests):
+def test_multi_message_conversation_video_in_last(client, load_qwen_vl_model, slow_down_tests):
     """Test multi-message conversation with video in the last message."""
     response = client.post(
         "/v1/chat/completions/",
@@ -373,7 +377,7 @@ def test_multi_message_conversation_video_in_last(load_qwen_vl_model, slow_down_
     print(f"Multi-message response: {content}")
 
 
-def test_multi_message_video_in_previous_message_file(load_qwen_vl_model, slow_down_tests):
+def test_multi_message_video_in_previous_message_file(client, load_qwen_vl_model, slow_down_tests):
     """Test conversation where video was sent in a previous message (file path)."""
     response = client.post(
         "/v1/chat/completions/",
@@ -405,7 +409,7 @@ def test_multi_message_video_in_previous_message_file(load_qwen_vl_model, slow_d
     print(f"Previous video reference response: {content}")
 
 
-def test_multi_message_video_in_previous_message_data_uri(load_qwen_vl_model, slow_down_tests):
+def test_multi_message_video_in_previous_message_data_uri(client, load_qwen_vl_model, slow_down_tests):
     """Test conversation where video was sent in a previous message (data URI)."""
     video_data_uri = video_to_data_uri(VIDEO_CAT_PATH)
 
@@ -438,7 +442,7 @@ def test_multi_message_video_in_previous_message_data_uri(load_qwen_vl_model, sl
 ###################################################################################################
 
 
-def test_multiple_videos_uses_last_one(load_qwen_vl_model, slow_down_tests):
+def test_multiple_videos_uses_last_one(client, load_qwen_vl_model, slow_down_tests):
     """Test that when multiple videos are in conversation, only the last one is used."""
     response = client.post(
         "/v1/chat/completions/",
@@ -492,7 +496,7 @@ def test_multiple_videos_uses_last_one(load_qwen_vl_model, slow_down_tests):
 ###################################################################################################
 
 
-def test_streaming_single_video(load_qwen_vl_model, slow_down_tests):
+def test_streaming_single_video(client, load_qwen_vl_model, slow_down_tests):
     """Test streaming response with video input."""
     response = client.post(
         "/v1/chat/completions/",
@@ -538,7 +542,7 @@ def test_streaming_single_video(load_qwen_vl_model, slow_down_tests):
     print(f"Streaming video response: {full_content}")
 
 
-def test_streaming_multi_message_video(load_qwen_vl_model, slow_down_tests):
+def test_streaming_multi_message_video(client, load_qwen_vl_model, slow_down_tests):
     """Test streaming with multi-message conversation."""
     response = client.post(
         "/v1/chat/completions/",
@@ -570,7 +574,7 @@ def test_streaming_multi_message_video(load_qwen_vl_model, slow_down_tests):
     print(f"Streaming multi-message response: {full_content}")
 
 
-def test_streaming_vs_non_streaming_consistency(load_qwen_vl_model, slow_down_tests):
+def test_streaming_vs_non_streaming_consistency(client, load_qwen_vl_model, slow_down_tests):
     """Test that streaming and non-streaming produce similar results with greedy strategy."""
     # Set greedy strategy
     params_response = client.post(
@@ -619,7 +623,7 @@ def test_streaming_vs_non_streaming_consistency(load_qwen_vl_model, slow_down_te
 ###################################################################################################
 
 
-def test_request_without_video(load_qwen_vl_model, slow_down_tests):
+def test_request_without_video(client, load_qwen_vl_model, slow_down_tests):
     """Test that request without video returns appropriate error."""
     response = client.post(
         "/v1/chat/completions/",
@@ -636,7 +640,7 @@ def test_request_without_video(load_qwen_vl_model, slow_down_tests):
     )
 
 
-def test_request_with_text_only_content_parts(load_qwen_vl_model, slow_down_tests):
+def test_request_with_text_only_content_parts(client, load_qwen_vl_model, slow_down_tests):
     """Test request with content parts but no video."""
     response = client.post(
         "/v1/chat/completions/",
@@ -662,7 +666,7 @@ def test_request_with_text_only_content_parts(load_qwen_vl_model, slow_down_test
 
 
 @pytest.mark.skipif(not IMAGE_PATH.exists(), reason="Test image not available")
-def test_request_with_image_and_video(load_qwen_vl_model, slow_down_tests):
+def test_request_with_image_and_video(client, load_qwen_vl_model, slow_down_tests):
     """Test request with both image and video (should process video)."""
     response = client.post(
         "/v1/chat/completions/",
@@ -694,7 +698,7 @@ def test_request_with_image_and_video(load_qwen_vl_model, slow_down_tests):
         assert response.json()["detail"] is not None
 
 
-def test_request_with_invalid_video_path(load_qwen_vl_model, slow_down_tests):
+def test_request_with_invalid_video_path(client, load_qwen_vl_model, slow_down_tests):
     """Test request with non-existent video file."""
     response = client.post(
         "/v1/chat/completions/",
@@ -718,7 +722,7 @@ def test_request_with_invalid_video_path(load_qwen_vl_model, slow_down_tests):
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_request_with_invalid_data_uri(load_qwen_vl_model, slow_down_tests):
+def test_request_with_invalid_data_uri(client, load_qwen_vl_model, slow_down_tests):
     """Test request with malformed data URI."""
     response = client.post(
         "/v1/chat/completions/",
@@ -744,7 +748,7 @@ def test_request_with_invalid_data_uri(load_qwen_vl_model, slow_down_tests):
 ###################################################################################################
 
 
-def test_update_temperature(load_qwen_vl_model, slow_down_tests):
+def test_update_temperature(client, load_qwen_vl_model, slow_down_tests):
     """Test updating temperature parameter."""
     response = client.post(
         "/params/",
@@ -753,7 +757,7 @@ def test_update_temperature(load_qwen_vl_model, slow_down_tests):
     assert response.status_code == status.HTTP_200_OK
 
 
-def test_update_sampling_params(load_qwen_vl_model, slow_down_tests):
+def test_update_sampling_params(client, load_qwen_vl_model, slow_down_tests):
     """Test updating multiple sampling parameters."""
     response = client.post(
         "/params/",
@@ -765,7 +769,7 @@ def test_update_sampling_params(load_qwen_vl_model, slow_down_tests):
     assert response.status_code == status.HTTP_200_OK
 
 
-def test_update_post_processing_strategy_greedy(load_qwen_vl_model, slow_down_tests):
+def test_update_post_processing_strategy_greedy(client, load_qwen_vl_model, slow_down_tests):
     """Test setting greedy post-processing strategy."""
     response = client.post(
         "/params/",
@@ -777,7 +781,7 @@ def test_update_post_processing_strategy_greedy(load_qwen_vl_model, slow_down_te
     assert response.status_code == status.HTTP_200_OK
 
 
-def test_update_post_processing_strategy_sampling(load_qwen_vl_model, slow_down_tests):
+def test_update_post_processing_strategy_sampling(client, load_qwen_vl_model, slow_down_tests):
     """Test setting sampling post-processing strategy."""
     response = client.post(
         "/params/",
@@ -789,7 +793,7 @@ def test_update_post_processing_strategy_sampling(load_qwen_vl_model, slow_down_
     assert response.status_code == status.HTTP_200_OK
 
 
-def test_greedy_strategy_consistent_output(load_qwen_vl_model, slow_down_tests):
+def test_greedy_strategy_consistent_output(client, load_qwen_vl_model, slow_down_tests):
     """Test that greedy strategy produces consistent outputs."""
     # Set greedy strategy
     client.post(
@@ -836,7 +840,7 @@ def test_greedy_strategy_consistent_output(load_qwen_vl_model, slow_down_tests):
 ###################################################################################################
 
 
-def test_semantic_cache_not_supported_for_vlm(load_qwen_vl_model, slow_down_tests):
+def test_semantic_cache_not_supported_for_vlm(client, load_qwen_vl_model, slow_down_tests):
     """Test that VLM models do not use semantic cache even when cache is enabled."""
     # Enable semantic cache
     enable_response = client.post(

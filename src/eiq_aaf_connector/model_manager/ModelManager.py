@@ -13,10 +13,9 @@ from enum import Enum
 
 from fastapi import BackgroundTasks
 
-from ..config.ConfigManager import config_manager
 from ..config.LoggerConfig import get_logger
 from ..llm_engines import Llm, LlmFactory
-from ..models.models import LlmConfig
+from ..models.models import LlmConfig, ServerConfig
 
 logger = get_logger(__name__)
 
@@ -31,11 +30,14 @@ class MMOpStatus(Enum):
 
 
 class ModelManager:
-    def __init__(self):
+
+    def __init__(self, server_config: ServerConfig):
         self._models: dict[str, Llm] = {}
         self.llmFactory = LlmFactory()
 
-        available_models = config_manager.get_server_config().available_models
+        # Get config manager with optional custom config path
+        self.server_config = server_config
+        available_models = self.server_config.available_models
         self.initialize_models(available_models)
 
     def initialize_models(self, available_models: list[LlmConfig]):
@@ -77,8 +79,10 @@ class ModelManager:
             "llm_path": model_config.llm_path,
             "tokenizer_path": model_config.tokenizer_path,
             # The intention of this is to let the model class know what type is the model to load (for Qwen VL class to Image or Video)
+            "server_config": self.server_config,
             "model_type": model_config.type
         }
+        
         logger.info(f"Loading Model as {model_config}")
         llm = self.llmFactory.create(model_config.type, params)
         if llm:

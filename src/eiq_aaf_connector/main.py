@@ -11,6 +11,7 @@
 
 import logging
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Optional
 
@@ -18,7 +19,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Response, status
 from fastapi.responses import StreamingResponse
 
 from .benchmark.guidedgen_bench import benchmark_guided_generation
-from .config.ConfigManager import config_manager
+from .config.ConfigManager import ConfigManager, get_config_manager
 from .config.LoggerConfig import LoggerConfig, get_logger
 from .model_manager.ModelManager import MMOpStatus, ModelManager
 from .models.models import (
@@ -32,22 +33,45 @@ from .models.models import (
 )
 from .semantic_caching.cache_orchestrator import semantic_cache_orchestrator
 
-# Initialize logging early
-LoggerConfig.initialize()
+# Global instances - initialized lazily
+model_manager: ModelManager | None = None
+config_manager: ConfigManager | None = None
+logger = None
 
-model_manager = ModelManager()
-server_config = config_manager.get_server_config()
-LoggerConfig.set_level(server_config.log_level)
-logger = get_logger(__name__)
 
-# Initialize semantic cache from server config
-if server_config.semantic_cache:
-    semantic_cache_orchestrator.initialize(server_config.semantic_cache)
-else:
-    # Initialize with disabled cache if not configured
-    semantic_cache_orchestrator.initialize(SemanticCacheConfig(enabled=False))
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global config_manager, model_manager, logger
+    
+    config_manager = get_config_manager()
+    server_config = config_manager.get_server_config()
+    model_manager = ModelManager(server_config)
+    
+    # Initialize logging early
+    LoggerConfig.initialize()
+    LoggerConfig.set_level(server_config.log_level)
+    logger = get_logger(__name__)
+    
+    logger.debug(
+        "FastAPI startup"
+    )
+    
+    # Initialize semantic cache from server config
+    if server_config.semantic_cache:
+        semantic_cache_orchestrator.initialize(server_config.semantic_cache)
+    else:
+        # Initialize with disabled cache if not configured
+        semantic_cache_orchestrator.initialize(SemanticCacheConfig(enabled=False))
 
-app = FastAPI(title="NXP Agentic Framework Connector")
+    yield
+    logger.debug(
+        "FastAPI shutdown"
+    )
+
+app = FastAPI(
+    title="NXP Agentic Framework OpenAI-compatible Connector",
+    lifespan=lifespan
+    )
 
 
 @app.get("/v1/models")
@@ -72,6 +96,7 @@ async def list_model(model_name: str):
 
 @app.post("/v1/models", status_code=status.HTTP_202_ACCEPTED)
 async def add_model(req: LlmConfig, background_tasks: BackgroundTasks, response: Response):
+
     ret = model_manager.update_model(req, background_tasks)
 
     match ret:
@@ -89,6 +114,7 @@ async def add_model(req: LlmConfig, background_tasks: BackgroundTasks, response:
 
 @app.delete("/v1/models/{model_name}")
 async def remove_model(model_name: str):
+    
     ret = model_manager.remove_model(model_name)
 
     match ret:
@@ -106,7 +132,7 @@ async def remove_model(model_name: str):
 @app.post("/v1/chat/completions", response_model=ChatResponse)
 async def chat_completions(req: ChatRequest):
     start_time = time.time()
-
+    
     # Logging request details when logger is set to DEBUG
     if logger.isEnabledFor(logging.DEBUG):
         try:
@@ -182,6 +208,7 @@ async def chat_completions(req: ChatRequest):
 
 @app.get("/metrics/")
 async def display_metrics(model_name: str):
+
     try:
         model = model_manager.models[model_name]
     except KeyError:
@@ -194,6 +221,7 @@ async def display_metrics(model_name: str):
 
 @app.post("/params")
 async def update_model_params(req: LLMParamsRequest):
+    
     try:
         model = model_manager.models[req.model_name]
         if model.update_params(req) != 0:
@@ -206,10 +234,12 @@ async def update_model_params(req: LLMParamsRequest):
 
 @app.get("/params/{model_name}")
 async def get_model_params(model_name: str):
+    
     try:
         model = model_manager.models[model_name]
     except KeyError:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found.")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail="Model not found.")
 
     params = model.llmParams.model_dump()
     params["max_prompt_size"] = model.max_prompt_size

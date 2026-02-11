@@ -9,7 +9,6 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-import json
 
 import numpy as np
 import pytest
