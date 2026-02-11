@@ -295,6 +295,41 @@ def test_single_message_long_video(load_qwen_vl_model, slow_down_tests):
 
 
 ###################################################################################################
+###################################### METRICS ####################################################
+###################################################################################################
+
+
+def test_metrics(load_qwen_vl_model, slow_down_tests):
+    """Test request with single message containing video as file path, then retrieve metrics."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": "Describe what is happening in this video.",
+                        },
+                        {
+                            "type": "video_url",
+                            "video_url": {"url": str(VIDEO_SHORT_PATH)},
+                        },
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    response = client.get(f"/metrics/?model_name={TEST_QWEN_VL_VIDEO_MODEL_NAME}")
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()
+
+
+###################################################################################################
 ###################################### MULTI-MESSAGE TESTS ########################################
 ###################################################################################################
 

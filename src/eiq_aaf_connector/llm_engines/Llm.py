@@ -454,8 +454,35 @@ class Llm(ABC):
         yield serialize_chunk(response_chunk)
 
     def get_performance(self) -> dict:
-        logger.warning("Performance metrics not implemented for Optimum-Ara (HF) LLM engine")
-        return {}
+        """
+        Get performance statistics as a dictionary
+
+        Returns:
+            dict: Dictionary containing performance statistics
+        """
+        # Calculate number of input tokens
+        if isinstance(self.model._num_input_tokens, TorchTensor):
+            num_tokens = self.model._num_input_tokens.numel()  # total elements
+        else:
+            num_tokens = self.model._num_input_tokens.size  # numpy array
+
+        # Calculate token rate
+        token_rate = 0
+        if self.model._token_generation_time > 0:
+            token_rate = (
+                self.model._generated_tokens_count - 1
+            ) / self.model._token_generation_time
+
+        # Build statistics dictionary
+        stats = {
+            "llm_first_infer_duration": self.model._ttft,
+            "llm_token_generation_time": self.model._token_generation_time,
+            "llm_average_token_per_second": token_rate,
+            "input_token_num": num_tokens,
+            "generated_token_num": self.model._generated_tokens_count
+        }
+
+        return stats
 
     def get_default_params(self, post_processing_approach: str) -> LLMParams:
         """
