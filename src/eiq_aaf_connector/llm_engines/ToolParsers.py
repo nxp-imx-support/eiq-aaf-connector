@@ -34,7 +34,7 @@ class ToolParser(ABC):
                 )
             )
             parsed_response = ChatMessage(role="assistant", content="", tool_calls = [tool_call])
-        except ValueError as e:
+        except (ValueError, KeyError) as e:
             logger.debug("Didn't find tool call. Falling back to chat response")
             logger.debug(e)
             parsed_response = ChatMessage(role = "assistant", content = response)
