@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+
+set -e
+
+case "$1" in
+    purge|remove)
+        # Remove systemd service file
+        if [ -f /etc/systemd/system/eiq-aaf-connector.service ]; then
+            echo "Removing systemd service file..."
+            rm -f /etc/systemd/system/eiq-aaf-connector.service
+            systemctl daemon-reload
+        fi
+        ;;
+    *)
+        ;;
+esac

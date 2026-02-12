@@ -53,7 +53,11 @@ class QwenVL(Llm):
         """Load the HuggingFace model and set up generation config."""
         try:
             self.model = AraQwen2_5_VLForConditionalGeneration.from_pretrained(self.model_path)
-            self.processor = QwenVLProcessor()
+            if self.model_path:
+                self.processor = QwenVLProcessor(model_id=f"{self.model_path}/tokenizer")
+            else:
+                logger.warning("No model_path provided, defaulting to whichever vision model the class inits itself with")
+                self.processor = QwenVLProcessor()
 
             self.generation_config = AraGenerationConfig.from_pretrained(self.model_path)
             self._ready = True

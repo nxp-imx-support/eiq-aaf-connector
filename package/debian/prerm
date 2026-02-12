@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+
+set -e
+
+# Stop the service if it's running
+if systemctl is-active --quiet eiq-aaf-connector.service; then
+    echo "Stopping eiq-aaf-connector service..."
+    systemctl stop eiq-aaf-connector.service
+fi
+
+# Disable the service
+if systemctl is-enabled --quiet eiq-aaf-connector.service; then
+    echo "Disabling eiq-aaf-connector service..."
+    systemctl disable eiq-aaf-connector.service
+fi

@@ -3,6 +3,24 @@ name = "eiq-aaf-connector"
 version = "2.0.0"
 description = "eIQ AAF Connector - REST-based server for LLM inference on ARA devices"
 readme = "README.md"
+authors = [
+    { name = "Magdalena Bellayova", email = "magdalena.bellayova@nxp.com" },
+    { name = "Richard Gajdosik", email = "richard.gajdosik@nxp.com" },
+    { name = "Emanuel Ionescu", email = "emanuel.ionescu@nxp.com" },
+    { name = "Sebastian Lutan", email = "sebastian.lutan@nxp.com" },
+    { name = "Elena Popa", email = "elena.popa@nxp.com" },
+    { name = "Rares Rascanu", email = "rares.rascanu@nxp.com" },
+    { name = "Leonard Sfetcu", email = "leonardflorin.sfetcu@nxp.com" },
+    { name = "Andrei Simescu", email = "andrei.simescu@nxp.com" },
+    { name = "Octavian-Tiberiu Sirbu", email = "octavian-tiberiu.sirbu@nxp.com" },
+    { name = "Ionut Vicovan", email = "ionut.vicovan@nxp.com" },
+    { name = "Zdenek Zadera", email = "zdenek.zadera@nxp.com" },
+    { name = "Hadi Al Zein", email = "hadi.alzein@nxp.com" },
+    { name = "Hiram Rayo Torres Rodriguez", email = "hiram.rayotorresrodriguez@nxp.com" },
+    { name = "Nick van de Waterlaat", email = "nick.vande.waterlaat@nxp.com" },
+    { name = "Alberto Alvarez", email = "alberto.alvarez@nxp.com" },
+    { name = "Juan Jorge Mendoza", email = "juanjorge.mendoza@nxp.com" }
+]
 requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115.12",

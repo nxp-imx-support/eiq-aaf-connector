@@ -47,7 +47,7 @@ else:
     # Initialize with disabled cache if not configured
     semantic_cache_orchestrator.initialize(SemanticCacheConfig(enabled=False))
 
-app = FastAPI(title="NXP Agentic Framework OpenAI-compatible Connector")
+app = FastAPI(title="NXP Agentic Framework Connector")
 
 
 @app.get("/v1/models")
