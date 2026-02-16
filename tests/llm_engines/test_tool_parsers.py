@@ -39,7 +39,7 @@ class TestNonNativeParser:
     
     def test_parse_request_with_tools(self):
         """Test parsing request with tools adds system prompt"""
-        mock_message = ChatMessage(role="user", content="Original content")
+        mock_message = ChatMessage(role="system", content="Original content")
         
         request = MockChatRequest(
             messages=[mock_message],
@@ -221,7 +221,7 @@ class TestToolParserFactory:
     
     def test_create_none_type(self):
         """Test creating parser with None type returns None"""
-        parser = self.factory.create(None)
+        parser = self.factory.create(None) # type: ignore
         assert parser is None
     
     @patch('src.eiq_aaf_connector.llm_engines.ToolParsers.NonNativeParser.__init__')
@@ -242,7 +242,7 @@ class TestToolParserAbstractBase:
     def test_tool_parser_is_abstract(self):
         """Test that ToolParser cannot be instantiated directly"""
         with pytest.raises(TypeError):
-            ToolParser()
+            ToolParser() # type: ignore
     
     def test_parse_request_is_abstract(self):
         """Test that parse_request is abstract method"""

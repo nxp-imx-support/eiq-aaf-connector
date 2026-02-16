@@ -49,6 +49,7 @@ class TestInMemoryVectorDB:
         
         entry = self.db.get_entry(entry_id, with_embedding=True)
         
+        assert entry
         assert "embedding" in entry
         assert len(entry["embedding"]) == 3
         
@@ -218,10 +219,12 @@ class TestInMemoryVectorDB:
         
         # Verify entries
         entry0 = self.db.get_entry(0)
+        assert entry0
         assert entry0["prompt"] == "test prompt 1"
         assert entry0["model_name"] == "model_a"
         
         entry1 = self.db.get_entry(1)
+        assert entry1
         assert entry1["prompt"] == "test prompt 2"
         assert entry1["model_name"] == "model_b"
 
@@ -231,12 +234,12 @@ class TestInMemoryVectorDB:
             self.db.load_from_json("/nonexistent/path/cache.json", max_allowed_size=1000)
 
     def test_load_from_json_invalid_json(self, tmp_path):
-        """Test loading from invalid JSON file raises JSONDecodeError"""
+        """Test loading from invalid JSON file raises ValueError"""
         filepath = tmp_path / "invalid.json"
         with open(filepath, 'w') as f:
             f.write("not valid json{")
         
-        with pytest.raises(json.JSONDecodeError, match="Expecting value"):
+        with pytest.raises(ValueError, match="Invalid JSON format"):
             self.db.load_from_json(str(filepath), max_allowed_size=1000)
 
     def test_load_from_json_missing_required_keys(self, tmp_path):

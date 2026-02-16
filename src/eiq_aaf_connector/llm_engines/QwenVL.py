@@ -79,7 +79,7 @@ class QwenVL(Llm):
         cap.release()
         
         # Write new video
-        fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+        fourcc = cv2.VideoWriter.fourcc(*'mp4v')
         out = cv2.VideoWriter(preprocessed_video_path, fourcc, 2.0, (336, 336))
         for frame in frames:
             out.write(frame)

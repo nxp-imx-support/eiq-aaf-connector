@@ -85,7 +85,7 @@ class InMemoryVectorDB(VectorDB):
             self.entries = [e for e in self.entries if e.embedding_id != embedding_id]
             return embedding_id
     
-    def get_knn(self, embedding: List[float], k: int, model_name: str = None) -> List[Tuple[float, int, Dict[str, Any]]]:
+    def get_knn(self, embedding: List[float], k: int, model_name: Optional[str] = None) -> List[Tuple[float, int, Dict[str, Any]]]:
         """
         Get k-nearest neighbors for the given embedding.
         
@@ -503,13 +503,13 @@ class InMemoryVectorDB(VectorDB):
                 data = json.load(f)
             
             return self.import_from_dict(data, max_allowed_size)
-            
+
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Invalid JSON format: {e}")    
         except FileNotFoundError:
             raise
         except ValueError:
             raise
-        except json.JSONDecodeError as e:
-            raise ValueError(f"Invalid JSON format: {e}")
         except Exception as e:
             logger.error(f"Failed to load cache from {filepath}: {e}")
             raise Exception(f"Failed to load cache: {e}")

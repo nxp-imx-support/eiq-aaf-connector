@@ -14,6 +14,8 @@ import re
 from abc import ABC, abstractmethod
 from typing import override
 
+from fastapi import HTTPException
+
 from ..config.LoggerConfig import get_logger
 from ..models.models import (
     ChatRequest,
@@ -78,7 +80,15 @@ Here is a list of functions in JSON format that you can invoke.
         if request.tools:
             if not request.messages[0].content:
                 request.messages[0].content = ""
-
+            
+            if request.messages[0].role != "system":
+                system_message = ChatMessage(role="system", content="")
+                request.messages.insert(0, system_message)
+                request.messages[0].content = ""
+            
+            if not isinstance(request.messages[0].content, str):
+                raise HTTPException(status_code=400, detail="System message content must be a string, not a list of ContentPart objects")
+            
             request.messages[0].content += self.SYS_PROMPT_ADDON + f'\n{request.model_dump(include={'tools'})}\n'
             request.tools = []
 

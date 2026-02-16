@@ -106,11 +106,11 @@ class TestStaticThresholdCachePolicy:
         """Test putting entry with empty strings"""
         self.mock_cache.add.return_value = 1
         
-        result = self.policy.put("", "", "")
+        result = self.policy.put("", {}, "")
         
         self.mock_cache.add.assert_called_once_with(
             prompt="",
-            response="",
+            response={},
             model_name=""
         )
         assert result == 1

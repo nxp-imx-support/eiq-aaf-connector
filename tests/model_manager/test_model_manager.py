@@ -37,7 +37,7 @@ class TestModelManagerLoadModel:
         """Test successful model loading without background tasks"""
         mock_llm = Mock()
         mock_llm.load_model.return_value = None
-        self.model_manager.llmFactory.create.return_value = mock_llm
+        self.model_manager.llmFactory.create.return_value = mock_llm # type: ignore
         
         model_config = LlmConfig(
             name="test_model",
@@ -48,7 +48,7 @@ class TestModelManagerLoadModel:
             tokenizer_path="/path/to/tokenizer"
         )
         
-        result = self.model_manager._ModelManager__load_model(model_config)
+        result = self.model_manager._ModelManager__load_model(model_config) # type: ignore
         
         expected_params = {
             "model_name": "test_model",
@@ -59,7 +59,7 @@ class TestModelManagerLoadModel:
             "max_prompt_size": 2047
         }
         
-        self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params)
+        self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params) # type: ignore
         mock_llm.load_model.assert_called_once()
         assert self.model_manager.models["test_model"] == mock_llm
         assert result == MMOpStatus.SUCCESS
@@ -68,7 +68,7 @@ class TestModelManagerLoadModel:
         """Test successful model loading with background tasks"""
         mock_llm = Mock()
         mock_background_tasks = Mock(spec=BackgroundTasks)
-        self.model_manager.llmFactory.create.return_value = mock_llm
+        self.model_manager.llmFactory.create.return_value = mock_llm # type: ignore
         
         model_config = LlmConfig(
             name="test_model",
@@ -79,7 +79,7 @@ class TestModelManagerLoadModel:
             tokenizer_path="/path/to/tokenizer"
         )
         
-        result = self.model_manager._ModelManager__load_model(model_config, mock_background_tasks)
+        result = self.model_manager._ModelManager__load_model(model_config, mock_background_tasks) # type: ignore
         
         expected_params = {
             "model_name": "test_model",
@@ -90,7 +90,7 @@ class TestModelManagerLoadModel:
             "max_prompt_size": 2047
         }
         
-        self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params)
+        self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params) # type: ignore
         mock_background_tasks.add_task.assert_called_once_with(mock_llm.load_model)
         mock_llm.load_model.assert_not_called()
         assert self.model_manager.models["test_model"] == mock_llm
@@ -98,7 +98,7 @@ class TestModelManagerLoadModel:
     
     def test_load_model_factory_returns_none(self):
         """Test model loading when factory returns None"""
-        self.model_manager.llmFactory.create.return_value = None
+        self.model_manager.llmFactory.create.return_value = None # type: ignore
         
         model_config = LlmConfig(
             name="test_model",
@@ -109,7 +109,7 @@ class TestModelManagerLoadModel:
             tokenizer_path="/path/to/tokenizer"
         )
         
-        result = self.model_manager._ModelManager__load_model(model_config)
+        result = self.model_manager._ModelManager__load_model(model_config) # type: ignore
         
         assert len(self.model_manager.models) == 0
         assert result == MMOpStatus.INVALID_REQUEST
@@ -119,7 +119,7 @@ class TestModelManagerLoadModel:
         old_mock_llm = Mock()
         new_mock_llm = Mock()
         self.model_manager.models["test_model"] = old_mock_llm
-        self.model_manager.llmFactory.create.return_value = new_mock_llm
+        self.model_manager.llmFactory.create.return_value = new_mock_llm # type: ignore
         
         model_config = LlmConfig(
             name="test_model",
@@ -130,7 +130,7 @@ class TestModelManagerLoadModel:
             tokenizer_path="/new/path/to/tokenizer"
         )
         
-        result = self.model_manager._ModelManager__load_model(model_config)
+        result = self.model_manager._ModelManager__load_model(model_config) # type: ignore
         
         assert self.model_manager.models["test_model"] == new_mock_llm
         assert self.model_manager.models["test_model"] != old_mock_llm
@@ -139,7 +139,7 @@ class TestModelManagerLoadModel:
     def test_load_model_with_empty_strings(self):
         """Test model loading with empty string values"""
         mock_llm = Mock()
-        self.model_manager.llmFactory.create.return_value = mock_llm
+        self.model_manager.llmFactory.create.return_value = mock_llm # type: ignore
         
         model_config = LlmConfig(
             name="",
@@ -151,7 +151,7 @@ class TestModelManagerLoadModel:
             max_prompt_size=0
         )
         
-        result = self.model_manager._ModelManager__load_model(model_config)
+        result = self.model_manager._ModelManager__load_model(model_config) # type: ignore
         
         expected_params = {
             "model_name": "",
@@ -162,14 +162,14 @@ class TestModelManagerLoadModel:
             "max_prompt_size": 0
         }
         
-        self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params)
+        self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params) # type: ignore
         assert self.model_manager.models[""] == mock_llm
         assert result == MMOpStatus.SUCCESS
     
     def test_load_model_factory_create_called_with_correct_params(self):
         """Test factory create is called with exactly the expected parameters"""
         mock_llm = Mock()
-        self.model_manager.llmFactory.create.return_value = mock_llm
+        self.model_manager.llmFactory.create.return_value = mock_llm # type: ignore
         
         model_config = LlmConfig(
             name="param_test_model",
@@ -181,9 +181,9 @@ class TestModelManagerLoadModel:
             max_prompt_size=8888
         )
         
-        self.model_manager._ModelManager__load_model(model_config)
+        self.model_manager._ModelManager__load_model(model_config) # type: ignore
         
-        call_args = self.model_manager.llmFactory.create.call_args
+        call_args = self.model_manager.llmFactory.create.call_args # type: ignore
         assert call_args[0][0] == "custom_type"
         params = call_args[0][1]
         assert params["model_name"] == "param_test_model"
@@ -197,7 +197,7 @@ class TestModelManagerLoadModel:
     def test_load_model_background_tasks_none_explicitly(self):
         """Test model loading with explicitly None background tasks"""
         mock_llm = Mock()
-        self.model_manager.llmFactory.create.return_value = mock_llm
+        self.model_manager.llmFactory.create.return_value = mock_llm # type: ignore
         
         model_config = LlmConfig(
             name="explicit_none_test",
@@ -208,7 +208,7 @@ class TestModelManagerLoadModel:
             tokenizer_path="/tokenizer"
         )
         
-        result = self.model_manager._ModelManager__load_model(model_config, None)
+        result = self.model_manager._ModelManager__load_model(model_config, None) # type: ignore
         
         mock_llm.load_model.assert_called_once()
         assert result == MMOpStatus.SUCCESS

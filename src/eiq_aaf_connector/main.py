@@ -122,7 +122,7 @@ async def chat_completions(req: ChatRequest):
         cached_response = semantic_cache_orchestrator.try_get_cached_response(
             messages=req.messages,
             model_name=req.model,
-            is_streaming=req.stream
+            is_streaming=bool(req.stream)
         )
     else:
         logger.debug(f"Semantic cache not supported for model {req.model} (VLM or other non-text-only model)")

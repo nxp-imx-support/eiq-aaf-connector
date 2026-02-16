@@ -23,7 +23,7 @@ from torch import Tensor as TorchTensor
 from transformers.generation.streamers import TextIteratorStreamer
 from transformers.models.auto.tokenization_auto import AutoTokenizer
 
-from optimum.ara import AraGenerationConfig
+from optimum.ara import AraGenerationConfig, AraModelForCausalLM
 
 from ..config.ConfigManager import config_manager
 from ..config.LoggerConfig import get_logger
@@ -72,7 +72,7 @@ class Llm(ABC):
         self.max_prompt_size = max_prompt_size
         self.llmParams: LLMParams = self.get_default_params("sampling")
         self._ready = False
-        self.model = None
+        self.model : Optional[AraModelForCausalLM] = None
         self.generation_config = AraGenerationConfig.from_pretrained(self.model_path)
         self.custom_logits_processor = None
         self.supports_semantic_cache = False
@@ -116,7 +116,7 @@ class Llm(ABC):
 
     def _create_tool_logits_processor(self, tools_schema: Optional[str] = None):
         """Create a custom logits processor for tool calling if needed."""
-        if not self.tool_parser or not tools_schema:
+        if not isinstance(self.tool_parser, NativeToolParser) or not tools_schema:
             return None
         
         if self.tool_parser and tools_schema and self.use_tools_gg:
@@ -192,12 +192,16 @@ class Llm(ABC):
         if not self.model:
             logger.warning(f"Model {self.name} is not loaded")
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Model not ready")
-
         # Store exception from thread
         thread_exception = None
         
         def generate_with_exception_handling():
             nonlocal thread_exception
+            
+            if not self.model:
+                logger.warning(f"Model {self.name} is not loaded")
+                raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Model not ready")
+            
             try:
                 self.model.generate(**generation_kwargs)
             except Exception as e:
@@ -249,12 +253,16 @@ class Llm(ABC):
         Returns:
             ChatMessage: The parsed response message from the model
         """
+        if not self.model:
+            logger.warning(f"Model {self.name} is not loaded")
+            raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Model not ready")
+
         inputs, tools_schema = self.prepare_input(request)
         
         # Generate full response
         response = "".join(self.response_generator(inputs, tools_schema))
         if isinstance(self.model._num_input_tokens, TorchTensor):
-            num_input_tokens = int(self._num_input_tokens.numel())  # total elements
+            num_input_tokens = int(self.model._num_input_tokens.numel())  # total elements
         else:
             num_input_tokens = int(self.model._num_input_tokens.size)
 
@@ -351,7 +359,7 @@ class Llm(ABC):
                 choices=[
                     ChunkChoice(
                         index=msg_index,
-                        delta=ChunkDelta(role=response.role, content=response.content, tool_calls=response.tool_calls),
+                        delta=ChunkDelta(role=response.role, content=str(response.content), tool_calls=response.tool_calls),
                         finish_reason=finish_reason
                     )
                 ]

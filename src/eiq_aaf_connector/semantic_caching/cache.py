@@ -70,7 +70,7 @@ class Cache:
         """
         return self.vector_db.remove(embedding_id)
     
-    def get_knn(self, prompt: str, k: int, model_name: str = None) -> List[Tuple[float, int, Dict[str, Any]]]:
+    def get_knn(self, prompt: str, k: int, model_name: Optional[str] = None) -> List[Tuple[float, int, Dict[str, Any]]]:
         """
         Get k-nearest neighbors for a given prompt.
         

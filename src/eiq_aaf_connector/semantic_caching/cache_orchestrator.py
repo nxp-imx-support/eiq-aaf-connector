@@ -216,6 +216,9 @@ class SemanticCacheOrchestrator:
         if is_streaming or not self.is_enabled:
             return None
         
+        if not self.cache_policy:
+            return None
+        
         # Skip cache if messages contain tool role (tool execution response)
         # This indicates we're in a multi-step tool execution flow
         if contains_tool_response(messages):
@@ -322,7 +325,8 @@ class SemanticCacheOrchestrator:
             }
         
         cache_start = time.time()
-        self.cache_policy.put(cache_key, cache_data, response.model)
+        if self.cache_policy:
+            self.cache_policy.put(cache_key, cache_data, response.model)
         cache_time = (time.time() - cache_start) * 1000
         
         logger.info(
@@ -441,7 +445,7 @@ class SemanticCacheOrchestrator:
             RuntimeError: If cache is not enabled
             Exception: If save fails
         """
-        if not self.is_enabled:
+        if not self.is_enabled or not self._cache_policy:
             raise RuntimeError("Cache is not enabled")
         
         n_entries = self._cache_policy.cache.size()
@@ -475,9 +479,12 @@ class SemanticCacheOrchestrator:
             ValueError: If validation fails
             Exception: If load fails
         """
-        if not self.is_enabled:
+        if not self.is_enabled or not self._cache_policy:
             raise RuntimeError("Cache is not enabled")
         
+        if not self._config:
+            raise ValueError("Cache configuration is not loaded")
+
         # Get current config for validation
         max_allowed_size = self._config.max_cache_size
         

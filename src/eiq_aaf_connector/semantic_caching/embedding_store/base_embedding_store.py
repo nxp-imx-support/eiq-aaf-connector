@@ -28,6 +28,8 @@ class CacheEntry:
 class VectorDB(ABC):
     """Abstract base class for vector databases."""
     
+    entries: List[CacheEntry]
+
     @abstractmethod
     def add(self, embedding: List[float], prompt: str, response: Dict[str, Any], model_name: str) -> int:
         """Add an embedding with its associated data to the database."""
@@ -37,7 +39,7 @@ class VectorDB(ABC):
         """Remove an embedding from the database."""
     
     @abstractmethod
-    def get_knn(self, embedding: List[float], k: int, model_name: str = None) -> List[Tuple[float, int, Dict[str, Any]]]:
+    def get_knn(self, embedding: List[float], k: int, model_name: Optional[str] = None) -> List[Tuple[float, int, Dict[str, Any]]]:
         """Get k-nearest neighbors, returning (similarity, id, response)."""
     
     @abstractmethod
@@ -129,4 +131,34 @@ class VectorDB(ABC):
         
         Returns:
             String type of the database
+        """
+    
+    @abstractmethod
+    def save_to_json(self, filepath: str) -> None:
+        """
+        Save the vector database to a JSON file.
+        
+        Args:
+            filepath: Path where the JSON file will be saved
+            
+        Raises:
+            Exception: If saving fails
+        """
+    
+    @abstractmethod
+    def load_from_json(self, filepath: str, max_allowed_size: int) -> Dict[str, Any]:
+        """
+        Load the vector database from a JSON file.
+        
+        Args:
+            filepath: Path to the JSON file
+            max_allowed_size: Maximum allowed number of entries
+            
+        Returns:
+            Dictionary with load statistics
+            
+        Raises:
+            FileNotFoundError: If file doesn't exist
+            ValueError: If validation fails
+            Exception: If loading fails
         """
