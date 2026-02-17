@@ -9,12 +9,18 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from abc import ABC, abstractmethod
-from typing import override
-from ..models.models import *
 import json
 import re
+from abc import ABC, abstractmethod
+from typing import override
+
 from ..config.LoggerConfig import get_logger
+from ..models.models import (
+    ChatRequest,
+    ChatMessage,
+    ChatMessageToolCall,
+    ChatMessageFunction
+)
 
 logger = get_logger(__name__)
 

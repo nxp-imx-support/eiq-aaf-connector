@@ -9,8 +9,9 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from typing import TYPE_CHECKING, List
 import logging
+from typing import TYPE_CHECKING, List
+
 from .base_eviction_policy import EvictionPolicy
 
 if TYPE_CHECKING:

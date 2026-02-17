@@ -1,7 +1,7 @@
-import pytest
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import MagicMock, patch
+
 import numpy as np
-import sys
+import pytest
 
 
 class TestSentenceTransformerEmbeddingEngine:
@@ -9,7 +9,9 @@ class TestSentenceTransformerEmbeddingEngine:
     
     def test_lazy_loading_model(self):
         """Test that model is not loaded during initialization"""
-        from src.eiq_aaf_connector.semantic_caching.embedding_engine.sentence_transformer_embedding_engine import SentenceTransformerEmbeddingEngine
+        from src.eiq_aaf_connector.semantic_caching.embedding_engine.sentence_transformer_embedding_engine import (
+            SentenceTransformerEmbeddingEngine,
+        )
         
         engine = SentenceTransformerEmbeddingEngine("test-model")
         
@@ -26,7 +28,9 @@ class TestSentenceTransformerEmbeddingEngine:
         mock_st_module.SentenceTransformer = mock_model_class
         
         with patch.dict('sys.modules', {'sentence_transformers': mock_st_module}):
-            from src.eiq_aaf_connector.semantic_caching.embedding_engine.sentence_transformer_embedding_engine import SentenceTransformerEmbeddingEngine
+            from src.eiq_aaf_connector.semantic_caching.embedding_engine.sentence_transformer_embedding_engine import (
+                SentenceTransformerEmbeddingEngine,
+            )
             
             engine = SentenceTransformerEmbeddingEngine("test-model")
             
@@ -51,7 +55,9 @@ class TestSentenceTransformerEmbeddingEngine:
         mock_st_module.SentenceTransformer = mock_model_class
         
         with patch.dict('sys.modules', {'sentence_transformers': mock_st_module}):
-            from src.eiq_aaf_connector.semantic_caching.embedding_engine.sentence_transformer_embedding_engine import SentenceTransformerEmbeddingEngine
+            from src.eiq_aaf_connector.semantic_caching.embedding_engine.sentence_transformer_embedding_engine import (
+                SentenceTransformerEmbeddingEngine,
+            )
             
             engine = SentenceTransformerEmbeddingEngine("test-model")
             result = engine.get_embedding("test text")
@@ -71,7 +77,9 @@ class TestSentenceTransformerEmbeddingEngine:
         mock_st_module.SentenceTransformer = mock_model_class
         
         with patch.dict('sys.modules', {'sentence_transformers': mock_st_module}):
-            from src.eiq_aaf_connector.semantic_caching.embedding_engine.sentence_transformer_embedding_engine import SentenceTransformerEmbeddingEngine
+            from src.eiq_aaf_connector.semantic_caching.embedding_engine.sentence_transformer_embedding_engine import (
+                SentenceTransformerEmbeddingEngine,
+            )
             
             engine = SentenceTransformerEmbeddingEngine("test-model")
             
@@ -92,7 +100,9 @@ class TestSentenceTransformerEmbeddingEngine:
         mock_st_module.SentenceTransformer = mock_model_class
         
         with patch.dict('sys.modules', {'sentence_transformers': mock_st_module}):
-            from src.eiq_aaf_connector.semantic_caching.embedding_engine.sentence_transformer_embedding_engine import SentenceTransformerEmbeddingEngine
+            from src.eiq_aaf_connector.semantic_caching.embedding_engine.sentence_transformer_embedding_engine import (
+                SentenceTransformerEmbeddingEngine,
+            )
             
             engine = SentenceTransformerEmbeddingEngine("test-model")
             

@@ -1,10 +1,15 @@
 import os
-from src.eiq_aaf_connector.models.models import *
+
+from src.eiq_aaf_connector.models.models import (
+    ChatMessage,
+    Tool,
+    Function,
+)
 
 TEST_CONFIG_FILE = "config/server_config.json"
 
 TEST_MODEL_NAME = os.getenv("TEST_MODEL_NAME", "qwen2_5-7b")
-TEST_QWEN_VL_MODEL_NAME = os.getenv("TEST_QWEN_VL_MODEL_NAME", "qwen2_5-vl-3b")
+TEST_QWEN_VL_MODEL_NAME = os.getenv("TEST_QWEN_VL_MODEL_NAME", "qwen2_5-vl-3b-video")
 
 TEST_TOOL_CALLING_MODES = ["non-native", "native"]
 TEST_MODEL_TYPE = "text"

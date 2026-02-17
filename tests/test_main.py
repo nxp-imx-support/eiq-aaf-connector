@@ -1,13 +1,18 @@
+import json
+import time
+
+import pytest
+from fastapi import status
+from fastapi.testclient import TestClient
+
 from src.eiq_aaf_connector.main import app
 from src.eiq_aaf_connector.models.models import LlmConfig
-from .common import *
 
-from fastapi.testclient import TestClient
-from fastapi import status
-import pytest
-
-import time
-import json
+from .common.test_setup import (
+    TEST_MODEL_NAME,
+    TEST_MODEL_TYPE,
+    TEST_TOOL_CALLING_MODES
+)
 
 client = TestClient(app)
 
@@ -1047,7 +1052,7 @@ def test_semantic_cache_hit_and_miss(load_model):
         }
     )
     assert response1.status_code == status.HTTP_200_OK
-    response1_id = response1.json()["id"]
+    response1.json()["id"]
     
     # Verify cache now has 1 entry
     stats_response = client.get("/semantic_cache/stats")
@@ -1595,7 +1600,7 @@ def test_load_cache_success(load_model):
     """Test loading cache from file successfully"""
     import json
     import os
-    
+
     # Enable cache
     client.post(
         "/semantic_cache/config",
@@ -1697,7 +1702,7 @@ def test_load_cache_exceeds_max_size(load_model):
     """Test loading cache that exceeds max_cache_size returns 422"""
     import json
     import os
-    
+
     # Enable cache with small max_size
     client.post(
         "/semantic_cache/config",

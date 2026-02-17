@@ -9,26 +9,40 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from abc import ABC, abstractmethod
+import json
 import os
 import threading
-import json
 import time
-from typing import Generator, Any, Optional
-from enum import Enum
 import uuid
+from abc import ABC, abstractmethod
+from enum import Enum
+from typing import Any, Generator, Optional
 
-from ..models.models import *
-from .ToolParsers import ToolParserFactory, NativeToolParser
-from ..config.ConfigManager import config_manager
-from ..config.LoggerConfig import get_logger
-from optimum.ara import AraGenerationConfig
-from .guided_generation import ToolsLogitsProcessor
-
-from transformers.models.auto.tokenization_auto import AutoTokenizer
-from transformers.generation.streamers import TextIteratorStreamer
 from fastapi import HTTPException, status
 from torch import Tensor as TorchTensor
+from transformers.generation.streamers import TextIteratorStreamer
+from transformers.models.auto.tokenization_auto import AutoTokenizer
+
+from optimum.ara import AraGenerationConfig
+
+from ..config.ConfigManager import config_manager
+from ..config.LoggerConfig import get_logger
+from ..models.models import (
+    LLMParams,
+    ChatRequest,
+    ChatMessage,
+    ChatResponse,
+    Usage,
+    CompletionsChunk,
+    Choice,
+    ChunkDelta,
+    ChatMessageFunction,
+    ChatMessageToolCall,
+    ChunkChoice,
+    LLMParamsRequest
+)
+from .guided_generation import ToolsLogitsProcessor
+from .ToolParsers import NativeToolParser, ToolParserFactory
 
 logger = get_logger(__name__)
 

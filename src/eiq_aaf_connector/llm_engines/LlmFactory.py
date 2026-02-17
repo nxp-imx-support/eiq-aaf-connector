@@ -9,11 +9,10 @@
 # not retain, install, activate or otherwise use the software.
 #
 
+from ..config.LoggerConfig import get_logger
 from .HfLlm import HfLlm
 from .Llm import Llm
 from .QwenVL import QwenVL
-
-from ..config.LoggerConfig import get_logger
 
 logger = get_logger(__name__)
 

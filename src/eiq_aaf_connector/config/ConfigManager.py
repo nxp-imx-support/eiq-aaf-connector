@@ -10,12 +10,13 @@
 #
 
 import sys
-import json
 from pathlib import Path
 from typing import Optional
-from .LoggerConfig import get_logger
-from ..models.models import ServerConfig, LlmConfig
+
 from pydantic import ValidationError
+
+from ..models.models import ServerConfig
+from .LoggerConfig import get_logger
 
 logger = get_logger(__name__)
 

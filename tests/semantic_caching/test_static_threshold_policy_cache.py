@@ -1,8 +1,9 @@
-import pytest
-from unittest.mock import Mock, patch
-import logging
+from unittest.mock import Mock
 
-from src.eiq_aaf_connector.semantic_caching.cache_policy.static_threshold_cache_policy import StaticThresholdCachePolicy
+
+from src.eiq_aaf_connector.semantic_caching.cache_policy.static_threshold_cache_policy import (
+    StaticThresholdCachePolicy,
+)
 
 
 class TestStaticThresholdCachePolicy:

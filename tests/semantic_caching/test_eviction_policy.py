@@ -1,9 +1,11 @@
-import pytest
 from unittest.mock import Mock
 
-from src.eiq_aaf_connector.semantic_caching.eviction_policy.fifo_eviction_policy import FIFOEvictionPolicy
-from src.eiq_aaf_connector.semantic_caching.embedding_store.base_embedding_store import CacheEntry
 import numpy as np
+
+from src.eiq_aaf_connector.semantic_caching.embedding_store.base_embedding_store import CacheEntry
+from src.eiq_aaf_connector.semantic_caching.eviction_policy.fifo_eviction_policy import (
+    FIFOEvictionPolicy,
+)
 
 
 class TestFIFOEvictionPolicy:

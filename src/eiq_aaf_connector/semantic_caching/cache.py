@@ -9,8 +9,9 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from typing import List, Tuple, Dict, Any, Optional
 import logging
+from typing import Any, Dict, List, Optional, Tuple
+
 from .embedding_engine import EmbeddingEngine
 from .embedding_store import VectorDB
 from .eviction_policy import EvictionPolicy

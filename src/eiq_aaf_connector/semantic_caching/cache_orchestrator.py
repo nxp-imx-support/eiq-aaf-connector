@@ -9,17 +9,20 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from typing import Optional, List, Dict, Any
 import logging
-from .embedding_engine.sentence_transformer_embedding_engine import SentenceTransformerEmbeddingEngine
-from .embedding_store.in_memory_embedding_store import InMemoryVectorDB
-from .eviction_policy.fifo_eviction_policy import FIFOEvictionPolicy
+import time
+import uuid
+from typing import Any, Dict, List, Optional
+
+from ..models.models import ChatMessage, ChatResponse, Choice, SemanticCacheConfig, Usage
+from ..semantic_caching.utils import contains_tool_response, extract_prompt_from_messages
 from .cache import Cache
 from .cache_policy.static_threshold_cache_policy import StaticThresholdCachePolicy
-from ..models.models import ChatResponse, ChatMessage, Choice, Usage, SemanticCacheConfig
-from ..semantic_caching.utils import extract_prompt_from_messages, contains_tool_response
-import uuid
-import time
+from .embedding_engine.sentence_transformer_embedding_engine import (
+    SentenceTransformerEmbeddingEngine,
+)
+from .embedding_store.in_memory_embedding_store import InMemoryVectorDB
+from .eviction_policy.fifo_eviction_policy import FIFOEvictionPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -194,7 +197,7 @@ class SemanticCacheOrchestrator:
     
     def try_get_cached_response(
         self, 
-        messages: List[dict], 
+        messages: List[ChatMessage], 
         model_name: str, 
         is_streaming: bool
         ) -> Optional[ChatResponse]:
@@ -258,7 +261,7 @@ class SemanticCacheOrchestrator:
     
     def cache_response_if_enabled(
         self, 
-        messages: List[dict],
+        messages: List[ChatMessage],
         response: ChatResponse,
         inference_time_ms: float,
         total_latency_ms: float

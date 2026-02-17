@@ -10,7 +10,9 @@
 #
 
 from typing import List
-from ..model_manager.ModelManager import ChatMessage
+
+from ..models.models import ChatMessage
+
 
 def extract_prompt_from_messages(messages: list[ChatMessage]) -> str:
     """

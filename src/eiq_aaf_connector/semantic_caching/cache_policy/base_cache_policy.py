@@ -10,7 +10,8 @@
 #
 
 from abc import ABC, abstractmethod
-from typing import Optional, Dict, Any
+from typing import Any, Dict, Optional
+
 
 class CachePolicy(ABC):
     """Abstract base class for cache policies."""
@@ -27,7 +28,6 @@ class CachePolicy(ABC):
         Returns:
             Cached response dictionary if found, None otherwise.
         """
-        pass
     
     @abstractmethod
     def put(self, prompt: str, response: Dict[str, Any], model_name: str) -> int:
@@ -42,4 +42,3 @@ class CachePolicy(ABC):
         Returns:
             The embedding ID of the cached entry.
         """
-        pass

@@ -1,16 +1,16 @@
-import os
-import time
-import random
 import json
+import os
+import random
+import time
+
+from fastapi import HTTPException, status
 from outlines_core import Guide, Index, Vocabulary
 from outlines_core.json_schema import build_regex_from_schema
 from transformers.models.auto.tokenization_auto import AutoTokenizer
-from fastapi import HTTPException, status
 
-
-from ..models.models import ChatRequest
-from ..models.function_schema_models import FunctionSchemaCollection
 from ..config.LoggerConfig import get_logger
+from ..models.function_schema_models import FunctionSchemaCollection
+from ..models.models import ChatRequest
 
 logger = get_logger(__name__)
 

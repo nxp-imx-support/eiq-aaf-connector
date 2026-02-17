@@ -10,9 +10,11 @@
 #
 
 from abc import ABC, abstractmethod
-from typing import List, Tuple, Dict, Any, Optional
-import numpy as np
 from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+
 
 @dataclass
 class CacheEntry:
@@ -29,37 +31,30 @@ class VectorDB(ABC):
     @abstractmethod
     def add(self, embedding: List[float], prompt: str, response: Dict[str, Any], model_name: str) -> int:
         """Add an embedding with its associated data to the database."""
-        pass
     
     @abstractmethod
     def remove(self, embedding_id: int) -> int:
         """Remove an embedding from the database."""
-        pass
     
     @abstractmethod
     def get_knn(self, embedding: List[float], k: int, model_name: str = None) -> List[Tuple[float, int, Dict[str, Any]]]:
         """Get k-nearest neighbors, returning (similarity, id, response)."""
-        pass
     
     @abstractmethod
     def reset(self) -> None:
         """Reset the database to an empty state."""
-        pass
     
     @abstractmethod
     def is_empty(self) -> bool:
         """Check if the database is empty."""
-        pass
     
     @abstractmethod
     def size(self) -> int:
         """Get the number of embeddings in the database."""
-        pass
 
     @abstractmethod
     def size_bytes(self) -> int:
         """Get the approximate size of the database in bytes."""
-        pass
 
     @abstractmethod
     def get_entry(
@@ -77,7 +72,6 @@ class VectorDB(ABC):
         Returns:
             Dictionary with entry details, or None if not found
         """
-        pass
 
     @abstractmethod
     def list_entries(
@@ -99,7 +93,6 @@ class VectorDB(ABC):
         Returns:
             List of entry dictionaries
         """
-        pass
 
     @abstractmethod
     def export_to_dict(self) -> Dict[str, Any]:
@@ -112,7 +105,6 @@ class VectorDB(ABC):
         Returns:
             Dictionary containing all database data and metadata
         """
-        pass
 
     @abstractmethod
     def import_from_dict(self, data: Dict[str, Any], max_allowed_size: int) -> Dict[str, Any]:
@@ -129,7 +121,6 @@ class VectorDB(ABC):
         Raises:
             ValueError: If validation fails
         """
-        pass
 
     @abstractmethod
     def get_db_type(self) -> str:
@@ -139,4 +130,3 @@ class VectorDB(ABC):
         Returns:
             String type of the database
         """
-        pass

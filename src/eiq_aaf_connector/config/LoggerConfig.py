@@ -10,8 +10,7 @@
 #
 
 import logging
-import json
-from pathlib import Path
+
 
 class LoggerConfig:
     """Logging configuration"""

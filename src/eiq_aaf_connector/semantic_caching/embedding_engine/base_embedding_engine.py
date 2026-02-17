@@ -12,6 +12,7 @@
 from abc import ABC, abstractmethod
 from typing import List
 
+
 class EmbeddingEngine(ABC):
     """Abstract base class for embedding engines."""
     
@@ -26,4 +27,3 @@ class EmbeddingEngine(ABC):
         Returns:
             The embedding of the text as a list of floats.
         """
-        pass

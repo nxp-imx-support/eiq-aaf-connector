@@ -160,3 +160,16 @@ tox -e eval
 ```bash
 tox -e semantic-cache
 ```
+
+## DEV COMMANDS
+### Code Quality
+
+1. Autoflake to remove unused imports:
+```bash
+uv run find src tests -name "*.py" -type f -exec autoflake --in-place --remove-all-unused-imports --remove-unused-variables {} \;
+```
+
+2. isort to sort imports:
+```bash
+uv run isort src/ tests/ --profile black
+```

@@ -9,9 +9,10 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from pydantic import BaseModel, Field
-from typing import Dict, Any, List, Optional, Literal
 import json
+from typing import Any, Dict, List, Literal, Optional
+
+from pydantic import BaseModel
 
 from .models import Tool
 

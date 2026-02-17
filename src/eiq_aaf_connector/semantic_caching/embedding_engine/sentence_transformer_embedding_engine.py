@@ -10,7 +10,9 @@
 #
 
 from typing import List
+
 from .base_embedding_engine import EmbeddingEngine
+
 
 class SentenceTransformerEmbeddingEngine(EmbeddingEngine):
     """SentenceTransformer implementation of embedding engine."""

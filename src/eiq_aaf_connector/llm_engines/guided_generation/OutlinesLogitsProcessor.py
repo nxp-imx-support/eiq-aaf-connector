@@ -9,8 +9,8 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from typing import Optional
 from functools import lru_cache
+from typing import Optional
 
 import numpy as np
 import torch
@@ -18,6 +18,7 @@ from outlines_core import Guide, Index, Vocabulary
 from outlines_core.json_schema import build_regex_from_schema
 
 from optimum.ara import CustomLogitsProcessor
+
 from ...config.LoggerConfig import get_logger
 
 logger = get_logger(__name__)

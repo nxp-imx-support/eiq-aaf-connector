@@ -9,19 +9,23 @@
 # not retain, install, activate or otherwise use the software.
 #
 
+import base64
+import json
+import time
+from pathlib import Path
+
+import pytest
+from fastapi import status
+from fastapi.testclient import TestClient
+
 from src.eiq_aaf_connector.main import app
 from src.eiq_aaf_connector.models.models import LlmConfig
-from .common import *
 
-from fastapi.testclient import TestClient
-from fastapi import status
-import pytest
-
-import time
-import json
-import base64
-import os
-from pathlib import Path
+from .common.test_setup import (
+    TEST_QWEN_VL_MODEL_NAME,
+    TEST_QWEN_VL_MODEL_TYPE,
+    SUPPORTS_IMAGE
+)
 
 client = TestClient(app)
 
@@ -375,7 +379,7 @@ def test_multiple_videos_uses_last_one(load_qwen_vl_model, slow_down_tests):
     
     # Response should be about the dog (last video), not the cat
     # This is a soft check - the model should describe the dog
-    content_lower = content.lower()
+    content.lower()
     print(f"Multiple videos response: {content}")
     
     # The model should be analyzing the last video (dog)
@@ -749,7 +753,7 @@ def test_semantic_cache_not_supported_for_vlm(load_qwen_vl_model, slow_down_test
     
     assert response1.status_code == status.HTTP_200_OK
     response1_id = response1.json()["id"]
-    response1_content = response1.json()["choices"][0]["message"]["content"]
+    response1.json()["choices"][0]["message"]["content"]
     
     # Verify response is NOT marked as cached
     assert "-cached" not in response1_id
@@ -769,7 +773,7 @@ def test_semantic_cache_not_supported_for_vlm(load_qwen_vl_model, slow_down_test
     
     assert response2.status_code == status.HTTP_200_OK
     response2_id = response2.json()["id"]
-    response2_content = response2.json()["choices"][0]["message"]["content"]
+    response2.json()["choices"][0]["message"]["content"]
     
     # Verify second response is also NOT marked as cached
     assert "-cached" not in response2_id

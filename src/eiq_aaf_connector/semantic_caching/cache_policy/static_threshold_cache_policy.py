@@ -9,10 +9,11 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from typing import Optional, Dict, Any
 import logging
-from .base_cache_policy import CachePolicy
+from typing import Any, Dict, Optional
+
 from ..cache import Cache
+from .base_cache_policy import CachePolicy
 
 logger = logging.getLogger(__name__)
 

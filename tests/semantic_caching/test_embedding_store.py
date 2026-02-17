@@ -1,8 +1,11 @@
-import pytest
 import json
-import numpy as np
 
-from src.eiq_aaf_connector.semantic_caching.embedding_store.in_memory_embedding_store import InMemoryVectorDB
+import numpy as np
+import pytest
+
+from src.eiq_aaf_connector.semantic_caching.embedding_store.in_memory_embedding_store import (
+    InMemoryVectorDB,
+)
 
 
 class TestInMemoryVectorDB:

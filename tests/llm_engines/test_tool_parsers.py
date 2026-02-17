@@ -1,12 +1,18 @@
-import pytest
-from unittest.mock import Mock, patch
-import logging
-
-from src.eiq_aaf_connector.llm_engines.ToolParsers import ToolParser, NonNativeParser, NativeToolParser, ToolParserFactory
-from src.eiq_aaf_connector.models.models import ChatMessage, ChatRequest, ChatMessageToolCall
-
-from tests.common import *
 import json
+import logging
+from unittest.mock import Mock, patch
+
+import pytest
+
+from src.eiq_aaf_connector.llm_engines.ToolParsers import (
+    NativeToolParser,
+    NonNativeParser,
+    ToolParser,
+    ToolParserFactory,
+)
+from src.eiq_aaf_connector.models.models import ChatMessage, ChatMessageToolCall, ChatRequest
+from tests.common.test_setup import TEST_TOOL
+
 
 # Mock classes for testing
 class MockChatRequest(ChatRequest):
@@ -321,7 +327,7 @@ class TestEdgeCases:
             mock_super.return_value = Mock()
             response = 'Text <tool_call>{"name": "test"} no closing tag'
             
-            result = parser.parse_response(response)
+            parser.parse_response(response)
             
             # Should call super with original response since no complete tag pair found
             mock_super.assert_called_once_with(response)
@@ -334,7 +340,7 @@ class TestEdgeCases:
             mock_super.return_value = Mock()
             response = '<tool_call>{"name": "first"}</tool_call> text <tool_call>{"name": "second"}</tool_call>'
             
-            result = parser.parse_response(response)
+            parser.parse_response(response)
             
             # Should extract only the first tool call
             mock_super.assert_called_once_with('{"name": "first"}')

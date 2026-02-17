@@ -9,15 +9,16 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from typing import List, Tuple, Dict, Any, Optional
-import numpy as np
-from pathlib import Path
-import logging
-import threading
-import sys
 import json
+import logging
+import sys
+import threading
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
-from .base_embedding_store import VectorDB, CacheEntry
+import numpy as np
+
+from .base_embedding_store import CacheEntry, VectorDB
 
 logger = logging.getLogger(__name__)
 

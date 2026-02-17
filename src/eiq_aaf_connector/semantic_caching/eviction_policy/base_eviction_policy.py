@@ -9,9 +9,9 @@
 # not retain, install, activate or otherwise use the software.
 #
 
+import logging
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, List
-import logging
 
 if TYPE_CHECKING:
     from ..cache import Cache
@@ -66,7 +66,6 @@ class EvictionPolicy(ABC):
         Returns:
             A list of embedding_ids to be evicted.
         """
-        pass
     
     def evict(self, cache: "Cache") -> int:
         """

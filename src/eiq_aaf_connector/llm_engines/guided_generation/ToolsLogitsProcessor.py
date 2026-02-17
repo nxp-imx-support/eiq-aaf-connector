@@ -9,14 +9,13 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-import json
 from typing import override
 
 import numpy as np
 import torch
 
-from .OutlinesLogitsProcessor import OutlinesLogitsProcessor
 from ...config.LoggerConfig import get_logger
+from .OutlinesLogitsProcessor import OutlinesLogitsProcessor
 
 logger = get_logger(__name__)
 
