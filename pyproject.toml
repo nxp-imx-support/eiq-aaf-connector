@@ -24,7 +24,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = [
-    "pytest>=8.3.5",
+    "pytest>=9",
     "pytest-dependency>=0.6.0",
     "pytest-rerunfailures>=15.1",
     "httpx>=0.28.1",
@@ -40,23 +40,68 @@ env_files = [".env"]
 [tool.uv.sources]
 optimum-ara = { path = "/usr/share/python-wheels/optimum_ara-2.0.0.1-py3-none-any.whl" }
 
-[tool.isort]
-profile = "black"
-line_length = 100
-multi_line_output = 3
-include_trailing_comma = true
-force_grid_wrap = 0
-use_parentheses = true
-ensure_newline_before_comments = true
-skip_glob = [".venv/*", "build/*", "dist/*", "*.egg-info/*"]
-known_first_party = ["eiq_aaf_connector", "optimum"]
-sections = ["FUTURE", "STDLIB", "THIRDPARTY", "FIRSTPARTY", "LOCALFOLDER"]
+# =============================================================================
+# RUFF - Linting & Formatting
+# =============================================================================
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+exclude = [
+    "local_cache",
+    "build",
+    ".tox",
+    ".venv",
+    "__pycache__",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "F",      # pyflakes
+    "W",      # pycodestyle warnings
+    "I",      # isort (import sorting)
+    "B",      # flake8-bugbear
+    "C4",     # flake8-comprehensions
+    "UP",     # pyupgrade
+    "SIM",    # flake8-simplify
+]
+ignore = [
+    "PLR0913",  # too many arguments
+    "PLR2004",  # magic value comparison
+]
+fixable = ["ALL"]
+unfixable = []
+
+[tool.ruff.lint.isort]
+known-first-party = ["eiq_aaf_connector"]
+force-single-line = false
+combine-as-imports = true
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+docstring-code-format = true
+
+# =============================================================================
+# TY - Type Checking
+# =============================================================================
+[tool.ty.src]
+include = ["src", "tests"]
+exclude = [
+    "local_cache/",
+    "build/",
+    ".tox/",
+]
 
 [dependency-groups]
 dev = [
     "autoflake>=2.3.1",
     "isort>=7.0.0",
     "pytest-dotenv>=0.5.2",
+    "ruff>=0.15.1",
+    "ty>=0.0.17",
 ]
 
 [project.scripts]

@@ -19,19 +19,20 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+
 class FIFOEvictionPolicy(EvictionPolicy):
     """First-In-First-Out eviction policy."""
-    
+
     def select_eviction_targets(self, cache: "Cache") -> List[int]:
         """Select oldest items for eviction."""
         num_to_evict = int(self.max_size * self.eviction_percentage)
         if num_to_evict == 0:
             return []
-        
+
         # Get all embedding IDs (they're sequential, so lower IDs are older)
         all_ids = []
         for entry in cache.vector_db.entries:
             all_ids.append(entry.embedding_id)
-        
+
         all_ids.sort()
         return all_ids[:num_to_evict]

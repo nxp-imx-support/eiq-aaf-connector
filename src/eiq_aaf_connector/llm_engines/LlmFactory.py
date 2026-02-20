@@ -16,6 +16,7 @@ from .QwenVL import QwenVL
 
 logger = get_logger(__name__)
 
+
 class LlmFactory:
     __typesMapping: dict[str, type[Llm]] = {
         # Currently only supports text model
@@ -24,14 +25,14 @@ class LlmFactory:
     }
 
     @staticmethod
-    def create(type: str, params : dict) -> Llm | None:
+    def create(type: str, params: dict) -> Llm | None:
         creator = LlmFactory.__typesMapping[type]
         if creator:
             try:
                 return creator(**params)
             except Exception as e:
-                logger.error(f'''Error instantiating object for model
+                logger.error(f"""Error instantiating object for model
                              with params {params} and error {e}.
-                             ''')
+                             """)
                 return None
         return None

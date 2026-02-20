@@ -21,38 +21,38 @@ from ..models.models import (
     ChatRequest,
     ChatMessage,
     ChatMessageToolCall,
-    ChatMessageFunction
+    ChatMessageFunction,
 )
 
 logger = get_logger(__name__)
 
-class ToolParser(ABC):
 
+class ToolParser(ABC):
     @abstractmethod
     def parse_request(self, request: ChatRequest) -> ChatRequest:
         pass
-    
+
     def parse_response(self, response: str) -> ChatMessage:
         try:
             model_tool_call = json.loads(response.replace("\\", ""))
             tool_call = ChatMessageToolCall(
                 function=ChatMessageFunction(
                     name=model_tool_call["name"],
-                    arguments=json.dumps(model_tool_call.get("arguments", {}))
+                    arguments=json.dumps(model_tool_call.get("arguments", {})),
                 )
             )
-            parsed_response = ChatMessage(role="assistant", content="", tool_calls = [tool_call])
+            parsed_response = ChatMessage(role="assistant", content="", tool_calls=[tool_call])
         except (ValueError, KeyError, TypeError) as e:
             logger.debug("Didn't find tool call. Falling back to chat response")
             logger.debug(e)
-            parsed_response = ChatMessage(role = "assistant", content = response)
+            parsed_response = ChatMessage(role="assistant", content=response)
 
         logger.debug("Response after tool parser: " + response)
-        
+
         return parsed_response
 
-class NonNativeParser(ToolParser):
 
+class NonNativeParser(ToolParser):
     SYS_PROMPT_ADDON = """\nYou are an expert in composing functions. You are given a question and a set of possible functions. Based on the question, you will need to make one or more function/tool calls to achieve the purpose.
 If none of the functions can be used, point it out. If the given question lacks the parameters required by the function, also point it out.
 You should only return the function calls in your response, if you decide to respond with a function call.
@@ -80,36 +80,41 @@ Here is a list of functions in JSON format that you can invoke.
         if request.tools:
             if not request.messages[0].content:
                 request.messages[0].content = ""
-            
+
             if request.messages[0].role != "system":
                 system_message = ChatMessage(role="system", content="")
                 request.messages.insert(0, system_message)
                 request.messages[0].content = ""
-            
+
             if not isinstance(request.messages[0].content, str):
-                raise HTTPException(status_code=400, detail="System message content must be a string, not a list of ContentPart objects")
-            
-            request.messages[0].content += self.SYS_PROMPT_ADDON + f'\n{request.model_dump(include={'tools'})}\n'
+                raise HTTPException(
+                    status_code=400,
+                    detail="System message content must be a string, not a list of ContentPart objects",
+                )
+
+            request.messages[0].content += (
+                self.SYS_PROMPT_ADDON + f"\n{request.model_dump(include={'tools'})}\n"
+            )
             request.tools = []
 
         return request
-    
-class NativeToolParser(ToolParser):
 
-    #NOTE: These tags depend on the model. Qwen uses these, but other models
+
+class NativeToolParser(ToolParser):
+    # NOTE: These tags depend on the model. Qwen uses these, but other models
     #      might need different tags.
     tool_start_tag = "<tool_call>"
-    tool_end_tag   = "</tool_call>"
+    tool_end_tag = "</tool_call>"
 
     @override
     def parse_request(self, request: ChatRequest) -> ChatRequest:
         return request
-    
+
     @override
     def parse_response(self, response: str) -> ChatMessage:
-        tool_call = re.search(fr"{self.tool_start_tag}(.*?){self.tool_end_tag}",
-                                response,
-                                re.DOTALL)
+        tool_call = re.search(
+            rf"{self.tool_start_tag}(.*?){self.tool_end_tag}", response, re.DOTALL
+        )
 
         if tool_call:
             response = tool_call.group(1)
@@ -118,10 +123,11 @@ class NativeToolParser(ToolParser):
             logger.debug("Didn't find tool call tags. Falling back to chat response")
             return ChatMessage(role="assistant", content=response)
 
+
 class ToolParserFactory:
     __typesMapping: dict[str, type[ToolParser]] = {
         "non-native": NonNativeParser,
-        "native":     NativeToolParser
+        "native": NativeToolParser,
     }
 
     def create(self, type: str) -> ToolParser | None:

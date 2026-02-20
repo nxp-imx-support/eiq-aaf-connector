@@ -258,6 +258,93 @@ JSONEOF
                 }
             }
         }
+
+        stage('Static Analysis') {
+            steps {
+                script {
+                    sh "mkdir -p logs"
+                    
+                    sh '''
+                        uv add --dev ./deps/optimum_ara-2.0.0.1-py3-none-any.whl
+                        uv sync --dev
+                    '''
+                    
+                    def analysisExitCode = 0
+                    
+                    // Run Ruff lint with JUnit output
+                    def ruffLintResult = sh(
+                        script: '''
+                            uv run ruff check src/ tests/ \
+                                --output-format=sarif \
+                                --output-file=logs/ruff-lint.sarif
+                        ''',
+                        returnStatus: true
+                    )
+                    
+                    // Run Ruff format check
+                    def ruffFormatResult = sh(
+                        script: '''
+                            uv run ruff format --check src/ tests/ > logs/ruff-format.txt 2>&1
+                        ''',
+                        returnStatus: true
+                    )
+                    
+                    // Run ty type check
+                    def tyResult = sh(
+                        script: '''
+                            uv run ty check src/ > logs/ty-check.txt 2>&1
+                        ''',
+                        returnStatus: true
+                    )
+                    
+                    // Generate summary
+                    sh '''
+                        echo "=== Static Analysis Summary ===" > logs/static-analysis-summary.txt
+                        echo "" >> logs/static-analysis-summary.txt
+                        
+                        echo "Ruff Lint:" >> logs/static-analysis-summary.txt
+                        uv run ruff check src/ tests/ --statistics >> logs/static-analysis-summary.txt 2>&1 || true
+                        echo "" >> logs/static-analysis-summary.txt
+                        
+                        echo "Ruff Format:" >> logs/static-analysis-summary.txt
+                        if [ -s logs/ruff-format.txt ]; then
+                            echo "Files need formatting:" >> logs/static-analysis-summary.txt
+                            cat logs/ruff-format.txt >> logs/static-analysis-summary.txt
+                        else
+                            echo "All files properly formatted" >> logs/static-analysis-summary.txt
+                        fi
+                        echo "" >> logs/static-analysis-summary.txt
+                        
+                        echo "Type Check (ty):" >> logs/static-analysis-summary.txt
+                        cat logs/ty-check.txt >> logs/static-analysis-summary.txt
+                    '''
+                    
+                    // Print summary to console
+                    sh "cat logs/static-analysis-summary.txt"
+                    sh "git checkout pyproject.toml uv.lock"
+                    
+                    // FIXME: To be enabled later, when we start enforcing the rules
+                    
+                    // Determine if we should fail
+                    // if (ruffLintResult != 0) {
+                    //     echo "WARNING: Ruff lint found issues"
+                    //     analysisExitCode = 1
+                    // }
+                    // if (ruffFormatResult != 0) {
+                    //     echo "WARNING: Ruff format check failed - some files need formatting"
+                    //     analysisExitCode = 1
+                    // }
+                    // if (tyResult != 0) {
+                    //     echo "WARNING: ty type check found issues"
+                    // }
+                    
+                    // // Fail the stage if there are issues
+                    // if (analysisExitCode != 0) {
+                    //     unstable("Static analysis found issues")
+                    // }
+                }
+            }
+        }
     }
 
     post {
@@ -277,6 +364,11 @@ JSONEOF
             
             archiveArtifacts artifacts: "logs/**", allowEmptyArchive: true
             junit testResults: "logs/pytest_report_${BUILD_NUMBER}.xml", allowEmptyResults: true
+            recordIssues(
+                tools: [sarif(pattern: 'logs/ruff-lint.sarif', id: 'ruff', name: 'Ruff Lint')],
+                qualityGates: [[threshold: 1, type: 'TOTAL', criticality: 'NOTE']],
+                enabledForFailure: true
+            )
         }
         
         cleanup {

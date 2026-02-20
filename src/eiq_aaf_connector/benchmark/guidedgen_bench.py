@@ -24,14 +24,15 @@ from ..models.models import ChatRequest
 
 logger = get_logger(__name__)
 
+
 def benchmark_guided_generation(req: ChatRequest):
     if not req.tools:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Request must include tools for testing"
+            detail="Request must include tools for testing",
         )
 
-    tokenizer_path = f"/usr/share/llm/{req.model}/tokenizer"    
+    tokenizer_path = f"/usr/share/llm/{req.model}/tokenizer"
     tokenizer = AutoTokenizer.from_pretrained(os.path.realpath(tokenizer_path))
 
     NUM_BENCHMARK_RUNS = 10
@@ -41,7 +42,7 @@ def benchmark_guided_generation(req: ChatRequest):
 
     for run_idx in range(NUM_BENCHMARK_RUNS):
         run_results = {}
-        
+
         # Step 1: Convert OpenAI tools to Outlines schema
         start_time = time.perf_counter()
         tools_json = json.loads(req.tools) if isinstance(req.tools, str) else req.tools
@@ -49,7 +50,7 @@ def benchmark_guided_generation(req: ChatRequest):
         tools_schema = function_collection.to_json_schema()
         schema_time = time.perf_counter() - start_time
         run_results["schema_conversion_time"] = schema_time
-        
+
         # Step 2: Create vocabulary
         start_time = time.perf_counter()
         vocab = tokenizer.get_vocab()
@@ -60,38 +61,40 @@ def benchmark_guided_generation(req: ChatRequest):
         vocab_time = time.perf_counter() - start_time
         run_results["vocabulary_creation_time"] = vocab_time
         run_results["vocabulary_size"] = len(vocab)
-        
+
         # Step 3: Build regex from schema
         start_time = time.perf_counter()
         regex = build_regex_from_schema(tools_schema, whitespace_pattern=r"[\n\t ]*")
         regex_time = time.perf_counter() - start_time
         run_results["regex_build_time"] = regex_time
         run_results["regex_length"] = len(regex)
-        
+
         # Step 4: Create Index
         start_time = time.perf_counter()
         index = Index(regex, vocabulary)
         index_time = time.perf_counter() - start_time
         run_results["index_creation_time"] = index_time
-        
+
         # Step 5: Run 2500 advances with random allowed tokens
         guide = Guide(index)
         advance_times = []
         tokens_generated = []
-        
+
         for i in range(NUM_ADVANCES):
             allowed_tokens = guide.get_tokens()
-            
+
             if guide.is_finished() or len(allowed_tokens) == 0:
                 run_results["iterations_completed"] = i
                 run_results["guide_finished"] = True
                 break
-            
+
             # Select random token from allowed tokens
-            allowed_list = list(allowed_tokens) if not isinstance(allowed_tokens, list) else allowed_tokens
+            allowed_list = (
+                list(allowed_tokens) if not isinstance(allowed_tokens, list) else allowed_tokens
+            )
             random_token = random.choice(allowed_list)
             tokens_generated.append(random_token)
-            
+
             start_time = time.perf_counter()
             try:
                 guide.advance(random_token)
@@ -104,23 +107,23 @@ def benchmark_guided_generation(req: ChatRequest):
         else:
             run_results["iterations_completed"] = NUM_ADVANCES
             run_results["guide_finished"] = guide.is_finished()
-        
+
         if advance_times:
             run_results["advances_count"] = len(advance_times)
             run_results["advances_total_time"] = sum(advance_times)
             run_results["advances_average_time"] = sum(advance_times) / len(advance_times)
             run_results["advances_min_time"] = min(advance_times)
             run_results["advances_max_time"] = max(advance_times)
-        
+
         # Decode generated tokens for inspection (first run only)
         if run_idx == 0 and tokens_generated:
             generated_text = tokenizer.decode(tokens_generated[:10])
             run_results["sample_generated_text"] = generated_text
-        
+
         # Total time
         total_time = schema_time + vocab_time + regex_time + index_time + sum(advance_times)
         run_results["total_time"] = total_time
-        
+
         all_runs.append(run_results)
 
     # Calculate averages across all runs
@@ -134,7 +137,7 @@ def benchmark_guided_generation(req: ChatRequest):
         "regex_length": all_runs[0]["regex_length"],
         "index_creation_time_avg": f"{sum(r['index_creation_time'] for r in all_runs) / NUM_BENCHMARK_RUNS:.6f} seconds",
         "iterations_completed_avg": f"{sum(r['iterations_completed'] for r in all_runs) / NUM_BENCHMARK_RUNS:.2f}",
-        "guide_finished_count": sum(1 for r in all_runs if r.get('guide_finished', False)),
+        "guide_finished_count": sum(1 for r in all_runs if r.get("guide_finished", False)),
         "advances": {
             "count_avg": f"{sum(r['advances_count'] for r in all_runs) / NUM_BENCHMARK_RUNS:.2f}",
             "total_time_avg": f"{sum(r['advances_total_time'] for r in all_runs) / NUM_BENCHMARK_RUNS:.6f} seconds",
@@ -143,7 +146,7 @@ def benchmark_guided_generation(req: ChatRequest):
             "max_time_avg": f"{sum(r['advances_max_time'] for r in all_runs) / NUM_BENCHMARK_RUNS:.6f} seconds",
         },
         "total_time_avg": f"{sum(r['total_time'] for r in all_runs) / NUM_BENCHMARK_RUNS:.6f} seconds",
-        "sample_generated_text": all_runs[0].get("sample_generated_text", "N/A")
+        "sample_generated_text": all_runs[0].get("sample_generated_text", "N/A"),
     }
 
     # Log averaged results
@@ -152,7 +155,9 @@ def benchmark_guided_generation(req: ChatRequest):
     logger.info(f"  Vocabulary creation time: {averaged_results['vocabulary_creation_time_avg']}")
     logger.info(f"  Regex build time: {averaged_results['regex_build_time_avg']}")
     logger.info(f"  Index creation time: {averaged_results['index_creation_time_avg']}")
-    logger.info(f"  Guide finished count: {averaged_results['guide_finished_count']}/{NUM_BENCHMARK_RUNS}")
+    logger.info(
+        f"  Guide finished count: {averaged_results['guide_finished_count']}/{NUM_BENCHMARK_RUNS}"
+    )
     logger.info(f"  Advances total time: {averaged_results['advances']['total_time_avg']}")
     logger.info(f"  Advances average time: {averaged_results['advances']['average_time_avg']}")
     logger.info(f"  Total time: {averaged_results['total_time_avg']}")
@@ -169,8 +174,8 @@ def benchmark_guided_generation(req: ChatRequest):
                 "iterations_completed": r["iterations_completed"],
                 "guide_finished": r.get("guide_finished", False),
                 "advances_total_time": f"{r['advances_total_time']:.6f} seconds",
-                "total_time": f"{r['total_time']:.6f} seconds"
+                "total_time": f"{r['total_time']:.6f} seconds",
             }
             for i, r in enumerate(all_runs)
-        ]
+        ],
     }

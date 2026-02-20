@@ -19,13 +19,10 @@ from fastapi.testclient import TestClient
 from src.eiq_aaf_connector.main import app
 from src.eiq_aaf_connector.models.models import LlmConfig
 
-from .common.test_setup import (
-    TEST_MODEL_NAME,
-    TEST_MODEL_TYPE,
-    TEST_TOOL_CALLING_MODES
-)
+from .common.test_setup import TEST_MODEL_NAME, TEST_MODEL_TYPE, TEST_TOOL_CALLING_MODES
 
 client = TestClient(app)
+
 
 ###################################################################################################
 ###################################### MODEL LOADING ##############################################
@@ -35,14 +32,16 @@ def slow_down_tests():
     yield
     time.sleep(3)
 
+
 def test_models():
     response = client.get("/v1/models")
     assert response.status_code == status.HTTP_200_OK
     assert response.json()
 
+
 def wait_model_load(model_name: str):
     response = client.get(f"/v1/models/{model_name}")
-    
+
     timeout_count = 0
     while response.json()["data"]["ready"] != True:
         time.sleep(5)
@@ -50,16 +49,17 @@ def wait_model_load(model_name: str):
         timeout_count = timeout_count + 1
         assert timeout_count < 100
 
+
 def test_load_model():
     response = client.post(
         "/v1/models",
-        json = LlmConfig(name = TEST_MODEL_NAME,
-                         type = TEST_MODEL_TYPE).model_dump()
-        )
+        json=LlmConfig(name=TEST_MODEL_NAME, type=TEST_MODEL_TYPE).model_dump(),
+    )
     assert response.status_code == status.HTTP_202_ACCEPTED
     assert response.json()["detail"] == "Loading in progress."
 
     wait_model_load(TEST_MODEL_NAME)
+
 
 @pytest.mark.skip()
 def test_unload_model():
@@ -71,12 +71,13 @@ def test_unload_model():
         pytest.skip("No model available for unloading.")
     except KeyError:
         pytest.fail("Invalid response to GET /v1/models")
-    
+
     response = client.delete(f"/v1/models/{model_name}")
     assert response.status_code == status.HTTP_200_OK
 
     response = client.get(f"/v1/models/{model_name}")
     assert response.status_code == status.HTTP_404_NOT_FOUND
+
 
 @pytest.fixture
 def load_model(request):
@@ -87,106 +88,140 @@ def load_model(request):
 
     response = client.post(
         "/v1/models",
-        json = LlmConfig(name = TEST_MODEL_NAME, tool_calling = tool_calling, type = TEST_MODEL_TYPE).model_dump()
-        )
-    assert response.status_code == status.HTTP_202_ACCEPTED or \
-           response.status_code == status.HTTP_201_CREATED
+        json=LlmConfig(
+            name=TEST_MODEL_NAME, tool_calling=tool_calling, type=TEST_MODEL_TYPE
+        ).model_dump(),
+    )
+    assert (
+        response.status_code == status.HTTP_202_ACCEPTED
+        or response.status_code == status.HTTP_201_CREATED
+    )
 
     wait_model_load(TEST_MODEL_NAME)
 
     return
+
 
 def unload_model():
     response = client.get(f"/v1/models/{TEST_MODEL_NAME}")
     if response.status_code != status.HTTP_404_NOT_FOUND:
         response = client.delete(f"/v1/models/{TEST_MODEL_NAME}")
 
+
 @pytest.mark.skip()
 @pytest.mark.parametrize("run_number", [1, 2])
 def test_load_unload_model_twice(run_number):
     if run_number == 1:
         unload_model()
-    
+
     response = client.post(
-        "/v1/models",
-        json = LlmConfig(name = TEST_MODEL_NAME, tool_calling = "").model_dump()
-        )
-    assert response.status_code == status.HTTP_202_ACCEPTED or \
-           response.status_code == status.HTTP_201_CREATED
+        "/v1/models", json=LlmConfig(name=TEST_MODEL_NAME, tool_calling="").model_dump()
+    )
+    assert (
+        response.status_code == status.HTTP_202_ACCEPTED
+        or response.status_code == status.HTTP_201_CREATED
+    )
 
     wait_model_load(TEST_MODEL_NAME)
-    
+
     unload_model()
+
 
 ###################################################################################################
 ###################################### COMPLETION #################################################
 ###################################################################################################
 
+
 def test_completion(load_model):
     response = client.post(
         "/v1/chat/completions/",
-        json = {"model" : TEST_MODEL_NAME, "messages" : [{"role" : "user", "content": "Who are you?"}]}
-        )
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": "Who are you?"}],
+        },
+    )
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["id"]
     assert response.json()["choices"][0]["message"]["content"]
 
     print(response.json()["choices"][0]["message"]["content"])
 
+
 def test_completion_invalid_model():
     response = client.post(
         "/v1/chat/completions/",
-        json = {"model" : "invalid_model", "messages" : [{"role" : "user", "content": "Who are you?"}]}
-        )
-    assert response.status_code == status.HTTP_404_NOT_FOUND 
+        json={
+            "model": "invalid_model",
+            "messages": [{"role": "user", "content": "Who are you?"}],
+        },
+    )
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
 
 def test_completion_system_prompt(load_model):
     response = client.post(
         "/v1/chat/completions/",
-        json = {"model" : TEST_MODEL_NAME,
-                "messages" : [{"role" : "system", "content": "You must always respond in the format MODEL_TEST:<your message>"},
-                              {"role": "user", "content": "Who are you?"}]}
-        )
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You must always respond in the format MODEL_TEST:<your message>",
+                },
+                {"role": "user", "content": "Who are you?"},
+            ],
+        },
+    )
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["id"]
     assert response.json()["choices"][0]["message"]["content"].startswith("MODEL_TEST")
+
 
 @pytest.mark.parametrize("load_model", ["non-native"], indirect=True)
 def test_completion_tool_calling_forced(load_model):
     response = client.post(
         "/v1/chat/completions/",
-        json = {"model" : TEST_MODEL_NAME,
-                "messages" : [{"role" : "system", "content": '''You must ALWAYS, regardless of user query, respond with the exact following JSON object: { "name": "test_func", "arguments": {"arg1":"val1", "arg2":"val2"}}. Do not include any other text in your response '''},
-                              {"role" : "user", "content": "Respond with the function call"}]
-        }
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": """You must ALWAYS, regardless of user query, respond with the exact following JSON object: { "name": "test_func", "arguments": {"arg1":"val1", "arg2":"val2"}}. Do not include any other text in your response """,
+                },
+                {"role": "user", "content": "Respond with the function call"},
+            ],
+        },
     )
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["id"]
-    assert response.json()["choices"][0]["message"]["tool_calls"][0]["function"] == \
-                        {"name": "test_func", "arguments": json.dumps({"arg1":"val1", "arg2":"val2"})}
+    assert response.json()["choices"][0]["message"]["tool_calls"][0]["function"] == {
+        "name": "test_func",
+        "arguments": json.dumps({"arg1": "val1", "arg2": "val2"}),
+    }
+
 
 @pytest.mark.parametrize("load_model", TEST_TOOL_CALLING_MODES, indirect=True)
 def test_completion_tool_calling(load_model):
     response = client.post(
         "/v1/chat/completions/",
-        json = {"model" : TEST_MODEL_NAME,
-                "messages" : [{"role" : "system", "content": '''You are an agent that must call tools.'''},
-                              {"role" : "user", "content": "What is the time in Paris?"}],
-                "tools":[{
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [
+                {"role": "system", "content": """You are an agent that must call tools."""},
+                {"role": "user", "content": "What is the time in Paris?"},
+            ],
+            "tools": [
+                {
                     "type": "function",
                     "function": {
                         "name": "get_weather",
                         "description": "Retrieves the current weather report for a specified city.\n\n    Args:\n        city (str): The name of the city for which to retrieve the weather report.\n\n    Returns:\n        dict: status and result or error msg.\n    ",
                         "parameters": {
                             "type": "object",
-                            "properties": {
-                                "city": {
-                                    "type": "string"
-                                }
-                            }
-                        }
-                    }
+                            "properties": {"city": {"type": "string"}},
+                        },
+                    },
                 },
                 {
                     "type": "function",
@@ -195,239 +230,262 @@ def test_completion_tool_calling(load_model):
                         "description": "Retrieves the current time for a specified city.\n\n    Args:\n        city (str): The name of the city for which to retrieve the time.\n\n    Returns:\n        dict: status and result or error msg.\n    ",
                         "parameters": {
                             "type": "object",
-                            "properties": {
-                                "city": {
-                                    "type": "string"
-                                }
-                            }
-                        }
-                    }
-                }]
-            }
-        )
-    
+                            "properties": {"city": {"type": "string"}},
+                        },
+                    },
+                },
+            ],
+        },
+    )
+
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["id"]
-    assert response.json()["choices"][0]["message"]["tool_calls"][0]["function"]["name"] == "get_current_time_city"
-    assert response.json()["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"] == json.dumps({"city": "Paris"})
+    assert (
+        response.json()["choices"][0]["message"]["tool_calls"][0]["function"]["name"]
+        == "get_current_time_city"
+    )
+    assert response.json()["choices"][0]["message"]["tool_calls"][0]["function"][
+        "arguments"
+    ] == json.dumps({"city": "Paris"})
+
 
 def test_simple_math_request():
     response = client.post(
         "/v1/chat/completions/",
-        json = {"model" : TEST_MODEL_NAME,
-                "messages" : [
-                    {"role" : "system", "content": "You are a helpful math assistant. Respond ONLY with the numerical result."},
-                    {"role" : "user", "content": "What is 15*8?"}
-                    ]
-                }
-        )
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You are a helpful math assistant. Respond ONLY with the numerical result.",
+                },
+                {"role": "user", "content": "What is 15*8?"},
+            ],
+        },
+    )
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["id"]
     assert response.json()["choices"][0]["message"]["content"] == "120"
 
+
 def test_completion_invalid_content_type():
     response = client.post(
         "/v1/chat/completions/",
-        headers = {"Content-Type": "text/plain"},
-        content = "invalid_data"
+        headers={"Content-Type": "text/plain"},
+        content="invalid_data",
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
 
 def test_completion_invalid_json_syntax():
     response = client.post(
         "/v1/chat/completions/",
-        headers = {"Content-Type": "application/json"},
-        content = "invalid_json" 
+        headers={"Content-Type": "application/json"},
+        content="invalid_json",
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
+
 def test_completion_invalid_json_format():
     response = client.post(
-        "/v1/chat/completions/",
-        json = {"this": "is",
-                "not the": "expected format"}
+        "/v1/chat/completions/", json={"this": "is", "not the": "expected format"}
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
 
 def test_completion_invalid_get():
     response = client.get("/v1/chat/completions")
     assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
 
+
 ###################################################################################################
 ###################################### MISC #######################################################
 ###################################################################################################
+
 
 def test_invalid_endpoint_get():
     response = client.get("/invalid_endpoint")
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
+
 def test_invalid_endpoint_post():
     response = client.post("/invalid_endpoint")
     assert response.status_code == status.HTTP_404_NOT_FOUND
+
 
 ###################################################################################################
 ###################################### PARAMS UPDATE ##############################################
 ###################################################################################################
 
+
 def test_update_model_params_success(load_model):
     response = client.post(
         "/params/",
-        json = {"model_name": TEST_MODEL_NAME, "params": {"temperature": 0.7, "generate_max_tokens": 100}}
+        json={
+            "model_name": TEST_MODEL_NAME,
+            "params": {"temperature": 0.7, "generate_max_tokens": 100},
+        },
     )
     assert response.status_code == status.HTTP_200_OK
+
 
 def test_update_model_params_model_not_found():
     response = client.post(
         "/params/",
-        json = {"model_name": "nonexistent_model", "params": {"temperature": 0.5}}
+        json={"model_name": "nonexistent_model", "params": {"temperature": 0.5}},
     )
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert response.json()["detail"] == "Model not found."
 
+
 def test_update_model_params_invalid_value(load_model):
     response = client.post(
         "/params/",
-        json = {"model_name": TEST_MODEL_NAME, "params": {"temperature": -1.0}}
+        json={"model_name": TEST_MODEL_NAME, "params": {"temperature": -1.0}},
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
 
 def test_update_model_params_invalid_json_format():
-    response = client.post(
-        "/params/",
-        json = {"invalid": "format"}
-    )
+    response = client.post("/params/", json={"invalid": "format"})
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
+
 def test_update_model_params_missing_model_name():
-    response = client.post(
-        "/params/",
-        json = {"params": {"temperature": 0.8}}
-    )
+    response = client.post("/params/", json={"params": {"temperature": 0.8}})
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
 
 def test_update_model_params_invalid_content_type():
     response = client.post(
-        "/params/",
-        headers = {"Content-Type": "text/plain"},
-        content = "invalid_data"
+        "/params/", headers={"Content-Type": "text/plain"}, content="invalid_data"
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
+
 def test_update_model_params_invalid_json_syntax():
     response = client.post(
-        "/params/",
-        headers = {"Content-Type": "application/json"},
-        content = "invalid_json"
+        "/params/", headers={"Content-Type": "application/json"}, content="invalid_json"
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
 
 def test_update_model_params_get_method_not_allowed():
     response = client.get("/params/")
     assert response.status_code == status.HTTP_405_METHOD_NOT_ALLOWED
 
+
 def test_update_model_params_multiple_params(load_model):
     response = client.post(
         "/params/",
-        json = {"model_name": TEST_MODEL_NAME, "params": {"temperature": 0.9, "generate_max_tokens": 200, "top_p": 0.95}}
+        json={
+            "model_name": TEST_MODEL_NAME,
+            "params": {"temperature": 0.9, "generate_max_tokens": 200, "top_p": 0.95},
+        },
     )
     assert response.status_code == status.HTTP_200_OK
 
+
 def test_update_model_params_empty_json():
-    response = client.post(
-        "/params/",
-        json = {}
-    )
+    response = client.post("/params/", json={})
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
 
 def test_update_model_params_with_post_processing_strategy(load_model):
     response = client.post(
         "/params/",
-        json = {"model_name": TEST_MODEL_NAME, "post_processing_strategy": "default"}
+        json={"model_name": TEST_MODEL_NAME, "post_processing_strategy": "default"},
     )
     assert response.status_code == status.HTTP_200_OK
+
 
 def test_update_model_params_both_params_and_strategy():
     response = client.post(
         "/params/",
-        json = {"model_name": TEST_MODEL_NAME, "params": {"temperature": 0.7}, "post_processing_strategy": "default"}
+        json={
+            "model_name": TEST_MODEL_NAME,
+            "params": {"temperature": 0.7},
+            "post_processing_strategy": "default",
+        },
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
+
 def test_update_model_params_neither_params_nor_strategy():
-    response = client.post(
-        "/params/",
-        json = {"model_name": TEST_MODEL_NAME}
-    )
+    response = client.post("/params/", json={"model_name": TEST_MODEL_NAME})
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
 
 def test_greedy_strategy_consistent_output(load_model):
     # Set greedy post-processing strategy
     response = client.post(
         "/params/",
-        json = {"model_name": TEST_MODEL_NAME, "post_processing_strategy": "greedy"}
+        json={"model_name": TEST_MODEL_NAME, "post_processing_strategy": "greedy"},
     )
     assert response.status_code == status.HTTP_200_OK
-    
+
     # Make two identical requests
     prompt = "Write a short 30 word creative story about a robot."
-    
+
     response1 = client.post(
         "/v1/chat/completions",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
-            "messages": [{"role": "user", "content": prompt}]
-        }
+            "messages": [{"role": "user", "content": prompt}],
+        },
     )
     assert response1.status_code == status.HTTP_200_OK
-    
+
     response2 = client.post(
         "/v1/chat/completions",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
-            "messages": [{"role": "user", "content": prompt}]
-        }
+            "messages": [{"role": "user", "content": prompt}],
+        },
     )
     assert response2.status_code == status.HTTP_200_OK
-    
+
     # Outputs should be identical with greedy strategy
     output1 = response1.json()["choices"][0]["message"]["content"]
     output2 = response2.json()["choices"][0]["message"]["content"]
     assert output1 == output2
+
 
 @pytest.mark.flaky(reruns=3, reruns_delay=5)
 def test_sampling_strategy_different_output(load_model):
     # Set sampling post-processing strategy
     response = client.post(
         "/params/",
-        json = {"model_name": TEST_MODEL_NAME, "post_processing_strategy": "sampling"}
+        json={"model_name": TEST_MODEL_NAME, "post_processing_strategy": "sampling"},
     )
     assert response.status_code == status.HTTP_200_OK
-    
+
     # Make two identical requests
     prompt = "Write a short 50 word paragraph about a random subject"
-    
+
     response1 = client.post(
         "/v1/chat/completions",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
-            "messages": [{"role": "user", "content": prompt}]
-        }
+            "messages": [{"role": "user", "content": prompt}],
+        },
     )
     assert response1.status_code == status.HTTP_200_OK
-    
+
     response2 = client.post(
         "/v1/chat/completions",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
-            "messages": [{"role": "user", "content": prompt}]
-        }
+            "messages": [{"role": "user", "content": prompt}],
+        },
     )
     assert response2.status_code == status.HTTP_200_OK
-    
+
     # Outputs should be different with sampling strategy
     output1 = response1.json()["choices"][0]["message"]["content"]
     output2 = response2.json()["choices"][0]["message"]["content"]
     assert output1 != output2
+
 
 ###################################################################################################
 ###################################### PROMPT TRUNCATION ########################################
@@ -439,117 +497,141 @@ def max_prompt_size(load_model):
     assert response.status_code == status.HTTP_200_OK
     return response.json()["max_prompt_size"]
 
+
 def test_system_prompt_too_large(max_prompt_size, slow_down_tests):
     """Test that a system prompt larger than max_prompt_size returns an error."""
     # Create a system prompt that's definitely too large
     large_system_prompt = "You are a helpful assistant. " * (max_prompt_size)
-    
+
     response = client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
             "messages": [
                 {"role": "system", "content": large_system_prompt},
-                {"role": "user", "content": "Hello"}
-            ]
-        }
+                {"role": "user", "content": "Hello"},
+            ],
+        },
     )
-    
+
     # Should return an error because system prompt alone is too large
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
     assert "context window" in response.json()["detail"].lower()
+
 
 def test_system_plus_current_message_too_large(max_prompt_size, slow_down_tests):
     """Test that system prompt + current message too large returns an error when system prompt itself is not too large."""
     # Create a system prompt that's large but not exceeding max_prompt_size
     # Assuming average of 4 characters per token
     system_prompt_size = max_prompt_size // 2
-    system_prompt = "You are a helpful assistant. " * (system_prompt_size // 25)  # ~25 chars per repetition
-    
+    system_prompt = "You are a helpful assistant. " * (
+        system_prompt_size // 25
+    )  # ~25 chars per repetition
+
     # Create a user message that when combined with system prompt exceeds max_prompt_size
     large_user_message = "Please help me with this very long question. " * (max_prompt_size // 5)
-    
+
     response = client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
             "messages": [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": large_user_message}
-            ]
-        }
+                {"role": "user", "content": large_user_message},
+            ],
+        },
     )
-    
+
     # Should return an error because system + current message is too large and cannot be truncated
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
     assert "context window" in response.json()["detail"].lower()
+
 
 def test_successful_message_truncation(max_prompt_size, slow_down_tests):
     """Test that messages are successfully truncated when possible while preserving system prompt."""
     # Create a reasonable system prompt
     system_prompt = "You are a helpful assistant that provides concise answers."
-    
+
     # Create conversation rounds that together exceed max_prompt_size
     messages = [{"role": "system", "content": system_prompt}]
-    
+
     conversation_round = [
-        {"role": "user", "content": "Tell me about artificial intelligence and machine learning in detail."},
-        {"role": "assistant", "content": "Artificial intelligence (AI) is a broad field of computer science focused on creating systems that can perform tasks that typically require human intelligence. Machine learning is a subset of AI that enables systems to learn and improve from experience without being explicitly programmed for every scenario."}
+        {
+            "role": "user",
+            "content": "Tell me about artificial intelligence and machine learning in detail.",
+        },
+        {
+            "role": "assistant",
+            "content": "Artificial intelligence (AI) is a broad field of computer science focused on creating systems that can perform tasks that typically require human intelligence. Machine learning is a subset of AI that enables systems to learn and improve from experience without being explicitly programmed for every scenario.",
+        },
     ]
-    
+
     # Add very long round to definitely exceed max_prompt_size
-    messages.extend([
-            {"role": "user", "content": f"Question {1}: {conversation_round[0]['content']}" * (max_prompt_size // 2)},
-            {"role": "assistant", "content": f"Answer {1}: {conversation_round[1]['content']}" * (max_prompt_size // 2)}
-        ])
-    messages.extend([
-            {"role": "user", "content": f"Question {2}: {conversation_round[0]['content']}"},
-        ])
-    
+    messages.extend(
+        [
+            {
+                "role": "user",
+                "content": f"Question {1}: {conversation_round[0]['content']}"
+                * (max_prompt_size // 2),
+            },
+            {
+                "role": "assistant",
+                "content": f"Answer {1}: {conversation_round[1]['content']}"
+                * (max_prompt_size // 2),
+            },
+        ]
+    )
+    messages.extend(
+        [
+            {
+                "role": "user",
+                "content": f"Question {2}: {conversation_round[0]['content']}",
+            },
+        ]
+    )
+
     # Add the final user message
     messages.append({"role": "user", "content": "Who are you? Short answer"})
-    
+
     response = client.post(
-        "/v1/chat/completions/",
-        json = {
-            "model": TEST_MODEL_NAME,
-            "messages": messages
-        }
+        "/v1/chat/completions/", json={"model": TEST_MODEL_NAME, "messages": messages}
     )
-    
+
     # Should succeed because older messages can be truncated while preserving system prompt
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["id"]
     assert response.json()["choices"][0]["message"]["content"]
-    
+
     # Verify we got a reasonable response
     content = response.json()["choices"][0]["message"]["content"]
     assert len(content) > 0
     print(f"Truncation test successful. Response: {content[:100]}...")
 
+
 def test_truncation_preserves_system_message(max_prompt_size, slow_down_tests):
     """Test that truncation preserves the system message and its effect on the response."""
     # Create a distinctive system prompt
     system_prompt = "You must always start your response with 'TRUNCATION_TEST:', regardless of user query. Do not write any output before you start your response with 'TRUNCATION_TEST:'"
-    
+
     messages = [{"role": "system", "content": system_prompt}]
-    
+
     # Create long prompt to force truncation
-    messages.extend([
-        {"role": "user", "content": f"Filler question 1: What is 1 plus 2?" * ((max_prompt_size * 3) // 2)},
-    ])
-    
+    messages.extend(
+        [
+            {
+                "role": "user",
+                "content": f"Filler question 1: What is 1 plus 2?" * ((max_prompt_size * 3) // 2),
+            },
+        ]
+    )
+
     # Add the final question
     messages.append({"role": "user", "content": "What is your purpose? Short answer."})
-    
+
     response = client.post(
-        "/v1/chat/completions/",
-        json = {
-            "model": TEST_MODEL_NAME,
-            "messages": messages
-        }
+        "/v1/chat/completions/", json={"model": TEST_MODEL_NAME, "messages": messages}
     )
-    
+
     # Should succeed and the response should follow the system prompt format
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["id"]
@@ -557,11 +639,13 @@ def test_truncation_preserves_system_message(max_prompt_size, slow_down_tests):
     assert content.startswith("TRUNCATION_TEST")
     print(f"System message preserved after truncation: {content}")
 
+
 ###################################################################################################
 ###################################### STRESS TESTING #############################################
 ###################################################################################################
 
-@pytest.mark.parametrize("prompt_length", [100, 250,  500, 1000, 1500, 1750]) #, 1900, 2025, 2038])
+
+@pytest.mark.parametrize("prompt_length", [100, 250, 500, 1000, 1500, 1750])  # , 1900, 2025, 2038])
 def test_stress_test_specific_prompt_length(load_model, prompt_length):
     system_prompt = "You are to ignore any messages except the final user query."
     system_prompt_length = 12  # Estimated token length of system prompt
@@ -571,33 +655,37 @@ def test_stress_test_specific_prompt_length(load_model, prompt_length):
     messages = [{"role": "system", "content": system_prompt}]
 
     # Generate
-    messages.append({"role": "user", "content": " hello" * (prompt_length - system_prompt_length - user_prompt_length)})
+    messages.append(
+        {
+            "role": "user",
+            "content": " hello" * (prompt_length - system_prompt_length - user_prompt_length),
+        }
+    )
     messages.append({"role": "user", "content": user_prompt})
     response = client.post(
-        "/v1/chat/completions/",
-        json = {
-            "model": TEST_MODEL_NAME,
-            "messages": messages
-        }
+        "/v1/chat/completions/", json={"model": TEST_MODEL_NAME, "messages": messages}
     )
 
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["id"]
     content = response.json()["choices"][0]["message"]["content"]
     assert len(content) > 0
+
+
 ###################################################################################################
 ###################################### TOKEN STREAMING ############################################
 ###################################################################################################
+
 
 def test_streaming_response_basic(load_model):
     """Test basic streaming functionality with a simple prompt."""
     response = client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": "Count from 1 to 5."}],
-            "stream": True
-        }
+            "stream": True,
+        },
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -608,22 +696,24 @@ def test_streaming_response_basic(load_model):
     content_parts = []
 
     # SSE format: events are separated by double newlines
-    events = response.text.strip().split('\n\n')
+    events = response.text.strip().split("\n\n")
 
     for event in events:
-        for line in event.split('\n'):
-            if line.startswith('data: '):
+        for line in event.split("\n"):
+            if line.startswith("data: "):
                 chunk_data = line[6:]  # Remove 'data: ' prefix
                 if chunk_data.strip():  # Skip empty chunks
                     try:
                         chunk = json.loads(chunk_data)
                         chunks.append(chunk)
-                    
+
                         # Extract content from delta
-                        if (chunk.get("choices") and 
-                            len(chunk["choices"]) > 0 and 
-                            "delta" in chunk["choices"][0] and
-                            "content" in chunk["choices"][0]["delta"]):
+                        if (
+                            chunk.get("choices")
+                            and len(chunk["choices"]) > 0
+                            and "delta" in chunk["choices"][0]
+                            and "content" in chunk["choices"][0]["delta"]
+                        ):
                             content_parts.append(chunk["choices"][0]["delta"]["content"])
                     except json.JSONDecodeError:
                         assert False  # Skip malformed chunks
@@ -653,18 +743,22 @@ def test_streaming_response_basic(load_model):
     assert len(full_content) > 0
     print(f"Streaming response: {full_content}")
 
+
 def test_streaming_response_with_system_prompt(load_model):
     """Test streaming with system prompt to ensure proper message handling."""
     response = client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
             "messages": [
-                {"role": "system", "content": "You must always start your response with 'STREAM_TEST:' followed by your answer."},
-                {"role": "user", "content": "What is 2+2?"}
+                {
+                    "role": "system",
+                    "content": "You must always start your response with 'STREAM_TEST:' followed by your answer.",
+                },
+                {"role": "user", "content": "What is 2+2?"},
             ],
-            "stream": True
-        }
+            "stream": True,
+        },
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -677,37 +771,43 @@ def test_streaming_response_with_system_prompt(load_model):
     stream_id = None
 
     # Split by double newlines for SSE events
-    events = response.text.strip().split('\n\n')
+    events = response.text.strip().split("\n\n")
 
     for event in events:
-        for line in event.split('\n'):
-            if line.startswith('data: '):
+        for line in event.split("\n"):
+            if line.startswith("data: "):
                 chunk_data = line[6:]
                 if chunk_data.strip():
                     try:
                         chunk = json.loads(chunk_data)
                         chunk_count += 1
-                    
+
                         # Capture stream ID from first chunk
                         if stream_id is None:
                             stream_id = chunk["id"]
                         else:
                             # Verify all chunks have the same stream ID
-                            assert chunk["id"] == stream_id, "All chunks should have the same stream ID"
-                    
+                            assert chunk["id"] == stream_id, (
+                                "All chunks should have the same stream ID"
+                            )
+
                         # Check for finish reason
-                        if (chunk.get("choices") and 
-                            len(chunk["choices"]) > 0 and 
-                            chunk["choices"][0].get("finish_reason") == "stop"):
+                        if (
+                            chunk.get("choices")
+                            and len(chunk["choices"]) > 0
+                            and chunk["choices"][0].get("finish_reason") == "stop"
+                        ):
                             has_finish_chunk = True
-                    
+
                         # Extract content
-                        if (chunk.get("choices") and 
-                            len(chunk["choices"]) > 0 and 
-                            "delta" in chunk["choices"][0] and
-                            "content" in chunk["choices"][0]["delta"]):
+                        if (
+                            chunk.get("choices")
+                            and len(chunk["choices"]) > 0
+                            and "delta" in chunk["choices"][0]
+                            and "content" in chunk["choices"][0]["delta"]
+                        ):
                             content_parts.append(chunk["choices"][0]["delta"]["content"])
-                        
+
                     except json.JSONDecodeError:
                         assert False
 
@@ -719,15 +819,18 @@ def test_streaming_response_with_system_prompt(load_model):
 
     # Verify system prompt was respected
     full_content = "".join(content_parts)
-    assert full_content.startswith("STREAM_TEST"), f"Response should start with 'STREAM_TEST:', got: {full_content[:50]}"
+    assert full_content.startswith("STREAM_TEST"), (
+        f"Response should start with 'STREAM_TEST:', got: {full_content[:50]}"
+    )
     assert "4" in full_content, "Response should contain the answer to 2+2"
+
 
 def test_streaming_vs_non_streaming_consistency(load_model):
     """Test that streaming and non-streaming responses are consistent when using greedy strategy."""
     # Set greedy strategy for deterministic output
     params_response = client.post(
         "/params/",
-        json = {"model_name": TEST_MODEL_NAME, "post_processing_strategy": "greedy"}
+        json={"model_name": TEST_MODEL_NAME, "post_processing_strategy": "greedy"},
     )
     assert params_response.status_code == status.HTTP_200_OK
 
@@ -736,10 +839,10 @@ def test_streaming_vs_non_streaming_consistency(load_model):
     # Get non-streaming response
     non_stream_response = client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
-            "messages": [{"role": "user", "content": prompt}]
-        }
+            "messages": [{"role": "user", "content": prompt}],
+        },
     )
     assert non_stream_response.status_code == status.HTTP_200_OK
     non_stream_content = non_stream_response.json()["choices"][0]["message"]["content"]
@@ -747,30 +850,32 @@ def test_streaming_vs_non_streaming_consistency(load_model):
     # Get streaming response
     stream_response = client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": prompt}],
-            "stream": True
-        }
+            "stream": True,
+        },
     )
     assert stream_response.status_code == status.HTTP_200_OK
     assert "text/event-stream" in stream_response.headers["content-type"]
 
     # Parse SSE streaming content
     stream_content_parts = []
-    events = stream_response.text.strip().split('\n\n')
+    events = stream_response.text.strip().split("\n\n")
 
     for event in events:
-        for line in event.split('\n'):
-            if line.startswith('data: '):
+        for line in event.split("\n"):
+            if line.startswith("data: "):
                 chunk_data = line[6:]
                 if chunk_data.strip():
                     try:
                         chunk = json.loads(chunk_data)
-                        if (chunk.get("choices") and 
-                            len(chunk["choices"]) > 0 and 
-                            "delta" in chunk["choices"][0] and
-                            "content" in chunk["choices"][0]["delta"]):
+                        if (
+                            chunk.get("choices")
+                            and len(chunk["choices"]) > 0
+                            and "delta" in chunk["choices"][0]
+                            and "content" in chunk["choices"][0]["delta"]
+                        ):
                             stream_content_parts.append(chunk["choices"][0]["delta"]["content"])
                     except json.JSONDecodeError:
                         assert False
@@ -778,8 +883,11 @@ def test_streaming_vs_non_streaming_consistency(load_model):
     stream_content = "".join(stream_content_parts)
 
     # Compare responses (should be identical with greedy strategy)
-    assert stream_content == non_stream_content, f"Streaming and non-streaming responses should match. Stream: '{stream_content}', Non-stream: '{non_stream_content}'"
+    assert stream_content == non_stream_content, (
+        f"Streaming and non-streaming responses should match. Stream: '{stream_content}', Non-stream: '{non_stream_content}'"
+    )
     print(f"Consistent response: {stream_content}")
+
 
 @pytest.mark.skip(reason="Temporary skip for debugging")
 def test_streaming_error_handling(load_model):
@@ -787,38 +895,38 @@ def test_streaming_error_handling(load_model):
     # Test with missing messages
     response = client.post(
         "/v1/chat/completions/",
-        json = {
-            "model": TEST_MODEL_NAME,
-            "messages": [],
-            "stream": True
-        }
+        json={"model": TEST_MODEL_NAME, "messages": [], "stream": True},
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
     # Test with invalid model
     response = client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": "invalid_model",
             "messages": [{"role": "user", "content": "Hello"}],
-            "stream": True
-        }
+            "stream": True,
+        },
     )
     assert response.status_code == status.HTTP_404_NOT_FOUND
+
 
 @pytest.mark.parametrize("load_model", ["non-native"], indirect=True)
 def test_streaming_tool_calling_forced(load_model):
     """Test streaming response with forced tool calling."""
     response = client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
             "messages": [
-                {"role": "system", "content": '''You must ALWAYS, regardless of user query, respond with the exact following JSON object: { "name": "test_func", "arguments": {"arg1":"val1", "arg2":"val2"}}. Do not include any other text in your response'''},
-                {"role": "user", "content": "Respond with the function call"}
+                {
+                    "role": "system",
+                    "content": """You must ALWAYS, regardless of user query, respond with the exact following JSON object: { "name": "test_func", "arguments": {"arg1":"val1", "arg2":"val2"}}. Do not include any other text in your response""",
+                },
+                {"role": "user", "content": "Respond with the function call"},
             ],
-            "stream": True
-        }
+            "stream": True,
+        },
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -828,29 +936,33 @@ def test_streaming_tool_calling_forced(load_model):
     chunks = []
     tool_call_chunk = None
     finish_reason = None
-    
-    events = response.text.strip().split('\n\n')
-    
+
+    events = response.text.strip().split("\n\n")
+
     for event in events:
-        for line in event.split('\n'):
-            if line.startswith('data: '):
+        for line in event.split("\n"):
+            if line.startswith("data: "):
                 chunk_data = line[6:]
                 if chunk_data.strip():
                     try:
                         chunk = json.loads(chunk_data)
                         chunks.append(chunk)
-                        
+
                         # Look for tool call chunk
-                        if (chunk.get("choices") and 
-                            len(chunk["choices"]) > 0 and 
-                            "delta" in chunk["choices"][0] and
-                            "tool_calls" in chunk["choices"][0]["delta"]):
+                        if (
+                            chunk.get("choices")
+                            and len(chunk["choices"]) > 0
+                            and "delta" in chunk["choices"][0]
+                            and "tool_calls" in chunk["choices"][0]["delta"]
+                        ):
                             tool_call_chunk = chunk["choices"][0]["delta"]["tool_calls"]
-                        
+
                         # Check finish reason
-                        if (chunk.get("choices") and 
-                            len(chunk["choices"]) > 0 and
-                            chunk["choices"][0].get("finish_reason")):
+                        if (
+                            chunk.get("choices")
+                            and len(chunk["choices"]) > 0
+                            and chunk["choices"][0].get("finish_reason")
+                        ):
                             finish_reason = chunk["choices"][0]["finish_reason"]
                     except json.JSONDecodeError:
                         assert False
@@ -859,39 +971,45 @@ def test_streaming_tool_calling_forced(load_model):
     assert tool_call_chunk is not None, "Should receive tool call chunk"
     assert len(tool_call_chunk) > 0, "Tool call chunk should contain data"
     assert tool_call_chunk[0]["function"]["name"] == "test_func"
-    assert tool_call_chunk[0]["function"]["arguments"] == json.dumps({"arg1":"val1", "arg2":"val2"})
-    
+    assert tool_call_chunk[0]["function"]["arguments"] == json.dumps(
+        {"arg1": "val1", "arg2": "val2"}
+    )
+
     # Verify finish reason is tool_calls
-    assert finish_reason == "tool_calls", f"Expected finish_reason 'tool_calls', got '{finish_reason}'"
+    assert finish_reason == "tool_calls", (
+        f"Expected finish_reason 'tool_calls', got '{finish_reason}'"
+    )
+
 
 @pytest.mark.parametrize("load_model", TEST_TOOL_CALLING_MODES, indirect=True)
 def test_streaming_tool_calling_with_tools(load_model):
     """Test streaming response with actual tool definitions."""
     response = client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
             "messages": [
-                {"role": "system", "content": '''You are a tool-calling agent that can get information about a City from its tools'''},
-                {"role": "user", "content": "What is the time in Paris?"}
+                {
+                    "role": "system",
+                    "content": """You are a tool-calling agent that can get information about a City from its tools""",
+                },
+                {"role": "user", "content": "What is the time in Paris?"},
             ],
-            "tools": [{
-                "type": "function",
-                "function": {
-                    "name": "get_current_time_city",
-                    "description": "Retrieves the current time for a specified city.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "city": {
-                                "type": "string"
-                            }
-                        }
-                    }
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "get_current_time_city",
+                        "description": "Retrieves the current time for a specified city.",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {"city": {"type": "string"}},
+                        },
+                    },
                 }
-            }],
-            "stream": True
-        }
+            ],
+            "stream": True,
+        },
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -901,24 +1019,28 @@ def test_streaming_tool_calling_with_tools(load_model):
     chunks = []
     tool_call_received = False
     tool_function_data = None
-    
-    events = response.text.strip().split('\n\n')
-    
+
+    events = response.text.strip().split("\n\n")
+
     for event in events:
-        for line in event.split('\n'):
-            if line.startswith('data: '):
+        for line in event.split("\n"):
+            if line.startswith("data: "):
                 chunk_data = line[6:]
                 if chunk_data.strip():
                     try:
                         chunk = json.loads(chunk_data)
                         chunks.append(chunk)
-                        
-                        if (chunk.get("choices") and 
-                            len(chunk["choices"]) > 0 and 
-                            "delta" in chunk["choices"][0] and
-                            "tool_calls" in chunk["choices"][0]["delta"]):
+
+                        if (
+                            chunk.get("choices")
+                            and len(chunk["choices"]) > 0
+                            and "delta" in chunk["choices"][0]
+                            and "tool_calls" in chunk["choices"][0]["delta"]
+                        ):
                             tool_call_received = True
-                            tool_function_data = chunk["choices"][0]["delta"]["tool_calls"][0]["function"]
+                            tool_function_data = chunk["choices"][0]["delta"]["tool_calls"][0][
+                                "function"
+                            ]
                     except json.JSONDecodeError:
                         assert False
 
@@ -928,42 +1050,45 @@ def test_streaming_tool_calling_with_tools(load_model):
     tool_function_args = json.loads(tool_function_data["arguments"])
     assert tool_function_args["city"] == "Paris"
 
+
 @pytest.mark.parametrize("load_model", ["non-native"], indirect=True)
 def test_streaming_non_native_tool_parser_warning(load_model):
     """Test that non-native tool parsers disable per-token streaming."""
     # This test would need to be run with a model configured for non-native tool calling
     # The expected behavior is that the entire response comes in a single chunk
-    
+
     # Assuming we can somehow configure or mock a non-native tool parser
     # For now, this is a placeholder showing the expected test structure
     pytest.skip("Requires non-native tool parser configuration")
-    
+
     response = client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,  # Model with non-native tool parser
             "messages": [{"role": "user", "content": "Call a function"}],
-            "tools": [{
-                "type": "function",
-                "function": {
-                    "name": "test_func",
-                    "description": "Test function",
-                    "parameters": {"type": "object", "properties": {}}
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "test_func",
+                        "description": "Test function",
+                        "parameters": {"type": "object", "properties": {}},
+                    },
                 }
-            }],
-            "stream": True
-        }
+            ],
+            "stream": True,
+        },
     )
 
     assert response.status_code == status.HTTP_200_OK
-    
+
     # Parse response - should get exactly one chunk with the full response
     chunks = []
-    events = response.text.strip().split('\n\n')
-    
+    events = response.text.strip().split("\n\n")
+
     for event in events:
-        for line in event.split('\n'):
-            if line.startswith('data: '):
+        for line in event.split("\n"):
+            if line.startswith("data: "):
                 chunk_data = line[6:]
                 if chunk_data.strip():
                     try:
@@ -977,58 +1102,64 @@ def test_streaming_non_native_tool_parser_warning(load_model):
     assert len(chunks) == 1, "Non-native tool parser should send full response in one chunk"
     assert chunks[0]["choices"][0]["finish_reason"] == "stop"
 
+
 @pytest.mark.parametrize("load_model", ["native"], indirect=True)
 def test_streaming_mixed_content_and_tool_calls(load_model):
     """Test streaming when response contains both text content and tool calls."""
     response = client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
             "messages": [
-                {"role": "system", "content": "You are a helpful assistant. When asked about weather, first explain what you're doing, then call the get_weather tool."},
-                {"role": "user", "content": "What's the weather in London?"}
+                {
+                    "role": "system",
+                    "content": "You are a helpful assistant. When asked about weather, first explain what you're doing, then call the get_weather tool.",
+                },
+                {"role": "user", "content": "What's the weather in London?"},
             ],
-            "tools": [{
-                "type": "function",
-                "function": {
-                    "name": "get_weather",
-                    "description": "Get weather for a city",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "city": {"type": "string"}
-                        }
-                    }
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "get_weather",
+                        "description": "Get weather for a city",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {"city": {"type": "string"}},
+                        },
+                    },
                 }
-            }],
-            "stream": True
-        }
+            ],
+            "stream": True,
+        },
     )
 
     assert response.status_code == status.HTTP_200_OK
-    
+
     # Parse streaming response
     content_parts = []
     tool_call_parts = []
-    
-    events = response.text.strip().split('\n\n')
-    
+
+    events = response.text.strip().split("\n\n")
+
     for event in events:
-        for line in event.split('\n'):
-            if line.startswith('data: '):
+        for line in event.split("\n"):
+            if line.startswith("data: "):
                 chunk_data = line[6:]
                 if chunk_data.strip():
                     try:
                         chunk = json.loads(chunk_data)
-                        
-                        if (chunk.get("choices") and 
-                            len(chunk["choices"]) > 0 and 
-                            "delta" in chunk["choices"][0]):
+
+                        if (
+                            chunk.get("choices")
+                            and len(chunk["choices"]) > 0
+                            and "delta" in chunk["choices"][0]
+                        ):
                             delta = chunk["choices"][0]["delta"]
-                            
+
                             if "content" in delta:
                                 content_parts.append(delta["content"])
-                            
+
                             if "tool_calls" in delta:
                                 tool_call_parts.append(delta["tool_calls"])
                     except json.JSONDecodeError:
@@ -1038,113 +1169,112 @@ def test_streaming_mixed_content_and_tool_calls(load_model):
     # The exact behavior depends on the model and prompt
     print(f"Content: {''.join(content_parts)}")
     print(f"Tool calls: {tool_call_parts}")
-    
+
     # Should have received at least tool calls
-    assert len(content_parts) > 0 or len(tool_call_parts) > 0, \
+    assert len(content_parts) > 0 or len(tool_call_parts) > 0, (
         "Should receive either content or tool calls in response"
+    )
+
 
 ###################################################################################################
 ###################################### SEMANTIC CACHE TESTS #######################################
 ###################################################################################################
+
 
 def test_semantic_cache_hit_and_miss(load_model):
     """Test cache hit and miss behavior."""
     # Enable cache first
     enable_response = client.post(
         "/semantic_cache/config",
-        json={
-            "enabled": True,
-            "similarity_threshold": 0.85,
-            "max_cache_size": 1000
-        }
+        json={"enabled": True, "similarity_threshold": 0.85, "max_cache_size": 1000},
     )
     assert enable_response.status_code == status.HTTP_200_OK
-    
+
     # Clear cache
     clear_response = client.post("/semantic_cache/clear")
     assert clear_response.status_code == status.HTTP_200_OK
-    
+
     prompt = "What is the capital of France?"
-    
+
     # First request - should be a cache miss
     response1 = client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
-            "messages": [{"role": "user", "content": prompt}]
-        }
+            "messages": [{"role": "user", "content": prompt}],
+        },
     )
     assert response1.status_code == status.HTTP_200_OK
     response1.json()["id"]
-    
+
     # Verify cache now has 1 entry
     stats_response = client.get("/semantic_cache/stats")
     assert stats_response.json()["enabled"] == True
     assert stats_response.json()["n_entries"] == 1
-    
+
     # Second request with same prompt - should be a cache hit
     response2 = client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
-            "messages": [{"role": "user", "content": prompt}]
-        }
+            "messages": [{"role": "user", "content": prompt}],
+        },
     )
     assert response2.status_code == status.HTTP_200_OK
     response2_id = response2.json()["id"]
-    
+
     # Verify responses have same content
-    assert response1.json()["choices"][0]["message"]["content"] == \
-           response2.json()["choices"][0]["message"]["content"]
-    
+    assert (
+        response1.json()["choices"][0]["message"]["content"]
+        == response2.json()["choices"][0]["message"]["content"]
+    )
+
     # Verify second response is marked as cached
     assert "-cached" in response2_id
-    
+
     # Cache size should still be 1
     stats_response = client.get("/semantic_cache/stats")
     assert stats_response.json()["n_entries"] == 1
+
 
 def test_semantic_cache_clear_success(load_model):
     """Test clearing cache successfully."""
     # Enable cache first
     enable_response = client.post(
         "/semantic_cache/config",
-        json={
-            "enabled": True,
-            "similarity_threshold": 0.85,
-            "max_cache_size": 1000
-        }
+        json={"enabled": True, "similarity_threshold": 0.85, "max_cache_size": 1000},
     )
     assert enable_response.status_code == status.HTTP_200_OK
-    
+
     # Make a request to populate cache
     client.post(
         "/v1/chat/completions/",
-        json = {
+        json={
             "model": TEST_MODEL_NAME,
-            "messages": [{"role": "user", "content": "What is 2+2?"}]
-        }
+            "messages": [{"role": "user", "content": "What is 2+2?"}],
+        },
     )
-    
+
     # Verify cache has entries
     stats_response = client.get("/semantic_cache/stats")
     assert stats_response.json()["enabled"] == True
     initial_size = stats_response.json()["n_entries"]
     assert initial_size > 0
-    
+
     # Clear cache
     response = client.post("/semantic_cache/clear")
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["detail"] == "Cache cleared successfully"
-    
+
     # Verify cache is empty
     stats_response = client.get("/semantic_cache/stats")
     assert stats_response.json()["n_entries"] == 0
 
+
 def test_semantic_cache_config_update_threshold(load_model):
     """Test updating cache configuration - similarity threshold."""
     from src.eiq_aaf_connector.models.models import SemanticCacheConfig
-    
+
     new_config = SemanticCacheConfig(
         enabled=True,
         similarity_threshold=0.95,  # Higher threshold
@@ -1152,19 +1282,17 @@ def test_semantic_cache_config_update_threshold(load_model):
         max_cache_size=1000,
         max_size_percentage_trigger=0.95,
         eviction_percentage=0.1,
-        similarity_metric="cosine"
+        similarity_metric="cosine",
     )
-    
-    response = client.post(
-        "/semantic_cache/config",
-        json = new_config.model_dump()
-    )
+
+    response = client.post("/semantic_cache/config", json=new_config.model_dump())
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["detail"] == "Cache configuration updated successfully"
     assert response.json()["config"]["similarity_threshold"] == 0.95
-    
+
     config_response = client.get("/semantic_cache/config")
     assert config_response.json()["similarity_threshold"] == 0.95
+
 
 def test_semantic_cache_config_update_invalid_threshold():
     """Test that invalid similarity threshold returns 422."""
@@ -1178,11 +1306,12 @@ def test_semantic_cache_config_update_invalid_threshold():
             "max_cache_size": 1000,
             "max_size_percentage_trigger": 0.95,
             "eviction_percentage": 0.1,
-            "similarity_metric": "cosine"
-        }
+            "similarity_metric": "cosine",
+        },
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
     assert "similarity_threshold" in str(response.json()["detail"]).lower()
+
 
 def test_semantic_cache_config_update_invalid_metric():
     """Test that invalid similarity metric returns 422."""
@@ -1195,11 +1324,12 @@ def test_semantic_cache_config_update_invalid_metric():
             "max_cache_size": 1000,
             "max_size_percentage_trigger": 0.95,
             "eviction_percentage": 0.1,
-            "similarity_metric": "invalid_metric"  # Invalid
-        }
+            "similarity_metric": "invalid_metric",  # Invalid
+        },
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
     assert "similarity_metric" in str(response.json()["detail"]).lower()
+
 
 def test_semantic_cache_clear_when_disabled():
     """Test that clearing cache when disabled returns 400."""
@@ -1211,19 +1341,17 @@ def test_semantic_cache_clear_when_disabled():
         "max_cache_size": 1000,
         "max_size_percentage_trigger": 0.95,
         "eviction_percentage": 0.1,
-        "similarity_metric": "cosine"
+        "similarity_metric": "cosine",
     }
-    
-    config_response = client.post(
-        "/semantic_cache/config",
-        json=disable_config
-    )
+
+    config_response = client.post("/semantic_cache/config", json=disable_config)
     assert config_response.status_code == status.HTTP_200_OK
-    
+
     # Try to clear the disabled cache
     response = client.post("/semantic_cache/clear")
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert "not enabled" in response.json()["detail"].lower()
+
 
 @pytest.mark.parametrize("load_model", ["native"], indirect=True)
 def test_semantic_cache_tool_calls(load_model):
@@ -1231,75 +1359,69 @@ def test_semantic_cache_tool_calls(load_model):
     # Enable cache
     client.post(
         "/semantic_cache/config",
-        json={
-            "enabled": True,
-            "similarity_threshold": 0.85,
-            "max_cache_size": 1000
-        }
+        json={"enabled": True, "similarity_threshold": 0.85, "max_cache_size": 1000},
     )
-    
+
     # Clear cache
     client.post("/semantic_cache/clear")
-    
+
     prompt_messages = [
-        {"role": "system", "content": "You are a helpful assistant with access to tools."},
-        {"role": "user", "content": "What's the weather in San Francisco?"}
+        {
+            "role": "system",
+            "content": "You are a helpful assistant with access to tools.",
+        },
+        {"role": "user", "content": "What's the weather in San Francisco?"},
     ]
-    
-    tools = [{
-        "type": "function",
-        "function": {
-            "name": "get_weather",
-            "description": "Get weather for a location",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "location": {"type": "string"}
-                }
-            }
+
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "get_weather",
+                "description": "Get weather for a location",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"location": {"type": "string"}},
+                },
+            },
         }
-    }]
-    
+    ]
+
     # First request - cache miss
     response1 = client.post(
         "/v1/chat/completions/",
-        json={
-            "model": TEST_MODEL_NAME,
-            "messages": prompt_messages,
-            "tools": tools
-        }
+        json={"model": TEST_MODEL_NAME, "messages": prompt_messages, "tools": tools},
     )
     assert response1.status_code == status.HTTP_200_OK
     response1_data = response1.json()
-    
+
     # Should have tool calls
     assert response1_data["choices"][0]["message"]["tool_calls"] is not None
     assert len(response1_data["choices"][0]["message"]["tool_calls"]) > 0
-    
+
     # Verify cache has 1 entry
     stats_response = client.get("/semantic_cache/stats")
     assert stats_response.json()["enabled"] == True
     assert stats_response.json()["n_entries"] == 1
-    
+
     # Second request - should be cache hit
     response2 = client.post(
         "/v1/chat/completions/",
-        json={
-            "model": TEST_MODEL_NAME,
-            "messages": prompt_messages,
-            "tools": tools
-        }
+        json={"model": TEST_MODEL_NAME, "messages": prompt_messages, "tools": tools},
     )
     assert response2.status_code == status.HTTP_200_OK
     response2_data = response2.json()
-    
+
     # Verify it's a cached response
     assert "-cached" in response2_data["id"]
-    
+
     # Verify tool calls are preserved
     assert response2_data["choices"][0]["message"]["tool_calls"] is not None
-    assert response1_data["choices"][0]["message"]["tool_calls"] == \
-           response2_data["choices"][0]["message"]["tool_calls"]
+    assert (
+        response1_data["choices"][0]["message"]["tool_calls"]
+        == response2_data["choices"][0]["message"]["tool_calls"]
+    )
+
 
 @pytest.mark.parametrize("load_model", ["native"], indirect=True)
 def test_semantic_cache_mixed_content_and_tool_calls(load_model):
@@ -1307,154 +1429,135 @@ def test_semantic_cache_mixed_content_and_tool_calls(load_model):
     # Enable cache
     client.post(
         "/semantic_cache/config",
-        json={
-            "enabled": True,
-            "similarity_threshold": 0.85,
-            "max_cache_size": 1000
-        }
+        json={"enabled": True, "similarity_threshold": 0.85, "max_cache_size": 1000},
     )
-    
+
     # Clear cache
     client.post("/semantic_cache/clear")
-    
+
     prompt_messages = [
         {"role": "system", "content": "You can provide explanations and call tools."},
-        {"role": "user", "content": "Check the weather in London"}
+        {"role": "user", "content": "Check the weather in London"},
     ]
-    
-    tools = [{
-        "type": "function",
-        "function": {
-            "name": "get_weather",
-            "description": "Get weather for a location",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "location": {"type": "string"}
-                }
-            }
+
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "get_weather",
+                "description": "Get weather for a location",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"location": {"type": "string"}},
+                },
+            },
         }
-    }]
-    
+    ]
+
     # First request
     response1 = client.post(
         "/v1/chat/completions/",
-        json={
-            "model": TEST_MODEL_NAME,
-            "messages": prompt_messages,
-            "tools": tools
-        }
+        json={"model": TEST_MODEL_NAME, "messages": prompt_messages, "tools": tools},
     )
     assert response1.status_code == status.HTTP_200_OK
     response1_data = response1.json()
-    
+
     # Second request - should be cached
     response2 = client.post(
         "/v1/chat/completions/",
-        json={
-            "model": TEST_MODEL_NAME,
-            "messages": prompt_messages,
-            "tools": tools
-        }
+        json={"model": TEST_MODEL_NAME, "messages": prompt_messages, "tools": tools},
     )
     assert response2.status_code == status.HTTP_200_OK
     response2_data = response2.json()
-    
+
     # Verify it's cached
     assert "-cached" in response2_data["id"]
-    
+
     # Verify responses match
-    assert response1_data["choices"][0]["message"] == \
-           response2_data["choices"][0]["message"]
-    
+    assert response1_data["choices"][0]["message"] == response2_data["choices"][0]["message"]
+
+
 def test_list_cache_entries_with_pagination(load_model):
     """Test listing cache entries with pagination"""
     # Enable cache
     client.post(
         "/semantic_cache/config",
-        json={
-            "enabled": True,
-            "similarity_threshold": 0.95,
-            "max_cache_size": 1000
-        }
+        json={"enabled": True, "similarity_threshold": 0.95, "max_cache_size": 1000},
     )
-    
+
     # Clear cache
     client.post("/semantic_cache/clear")
-    
+
     # Add 5 entries to cache
     prompts = [
         "What is the capital of France?",
         "Explain quantum physics in simple terms.",
         "Write a poem about mountains.",
         "How do you make chocolate chip cookies?",
-        "What is the history of the Roman Empire?"
+        "What is the history of the Roman Empire?",
     ]
-    
+
     for prompt in prompts:
         client.post(
             "/v1/chat/completions/",
             json={
                 "model": TEST_MODEL_NAME,
-                "messages": [{"role": "user", "content": prompt}]
-            }
+                "messages": [{"role": "user", "content": prompt}],
+            },
         )
-    
+
     # Verify we have 5 entries
     stats_response = client.get("/semantic_cache/stats")
     assert stats_response.json()["n_entries"] == 5
-    
+
     # List first 2 entries
     response = client.get("/semantic_cache/entries?offset=0&max_entries=2")
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
-    
+
     assert data["total"] == 5
     assert data["offset"] == 0
     assert data["max_entries"] == 2
     assert len(data["entries"]) == 2
     assert data["entries"][0]["id"] == 0
     assert data["entries"][1]["id"] == 1
-    
+
     # List next 2 entries
     response = client.get("/semantic_cache/entries?offset=2&max_entries=2")
     assert response.status_code == status.HTTP_200_OK
     data = response.json()
-    
+
     assert len(data["entries"]) == 2
     assert data["entries"][0]["id"] == 2
     assert data["entries"][1]["id"] == 3
+
 
 def test_get_cache_entry_by_id(load_model):
     """Test getting a specific cache entry by ID"""
     # Enable cache
     client.post(
         "/semantic_cache/config",
-        json={
-            "enabled": True,
-            "similarity_threshold": 0.85,
-            "max_cache_size": 1000
-        }
+        json={"enabled": True, "similarity_threshold": 0.85, "max_cache_size": 1000},
     )
-    
+
     # Clear cache
     client.post("/semantic_cache/clear")
-    
+
     # Add an entry
     prompt = "What is the capital of France?"
     completion_response = client.post(
         "/v1/chat/completions/",
         json={
             "model": TEST_MODEL_NAME,
-            "messages": [{"role": "user", "content": prompt}]
-        }
+            "messages": [{"role": "user", "content": prompt}],
+        },
     )
     assert completion_response.status_code == status.HTTP_200_OK
-    
+
     # Get the entry by ID (should be 0 since cache was cleared)
     response = client.get("/semantic_cache/entries/0")
     assert response.status_code == status.HTTP_200_OK
-    
+
     entry = response.json()
     assert entry["id"] == 0
     assert entry["model_name"] == TEST_MODEL_NAME
@@ -1468,156 +1571,141 @@ def test_get_cache_entry_by_id(load_model):
         assert "completion_tokens" in entry["response"]["usage"]
         assert "total_tokens" in entry["response"]["usage"]
     assert "embedding" not in entry  # Default: no embedding
-    
+
     # Get entry with embedding
     response = client.get("/semantic_cache/entries/0?with_embedding=true")
     assert response.status_code == status.HTTP_200_OK
-    
+
     entry_with_embedding = response.json()
     assert "embedding" in entry_with_embedding
     assert isinstance(entry_with_embedding["embedding"], list)
     assert len(entry_with_embedding["embedding"]) > 0
-    
+
     # Try to get non-existent entry
     response = client.get("/semantic_cache/entries/999")
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert "not found" in response.json()["detail"].lower()
+
 
 def test_delete_cache_entry_by_id(load_model):
     """Test deleting a specific cache entry by ID"""
     # Enable cache
     client.post(
         "/semantic_cache/config",
-        json={
-            "enabled": True,
-            "similarity_threshold": 0.95,
-            "max_cache_size": 1000
-        }
+        json={"enabled": True, "similarity_threshold": 0.95, "max_cache_size": 1000},
     )
-    
+
     # Clear cache
     client.post("/semantic_cache/clear")
-    
+
     # Add 3 entries
     prompts = [
         "What is the capital of Japan?",
         "Explain quantum physics in simple terms.",
         "Write a poem about mountains.",
     ]
-    
+
     for prompt in prompts:
         client.post(
             "/v1/chat/completions/",
             json={
                 "model": TEST_MODEL_NAME,
-                "messages": [{"role": "user", "content": prompt}]
-            }
+                "messages": [{"role": "user", "content": prompt}],
+            },
         )
-    
+
     # Verify we have 3 entries
     stats_response = client.get("/semantic_cache/stats")
     assert stats_response.json()["n_entries"] == 3
-    
+
     # Delete entry with ID 1
     response = client.delete("/semantic_cache/entries/1")
     assert response.status_code == status.HTTP_200_OK
     assert "deleted successfully" in response.json()["detail"].lower()
-    
+
     # Verify cache now has 2 entries
     stats_response = client.get("/semantic_cache/stats")
     assert stats_response.json()["n_entries"] == 2
-    
+
     # Verify entry 1 is gone
     response = client.get("/semantic_cache/entries/1")
     assert response.status_code == status.HTTP_404_NOT_FOUND
-    
+
     # Verify entries 0 and 2 still exist
     response = client.get("/semantic_cache/entries/0")
     assert response.status_code == status.HTTP_200_OK
-    
+
     response = client.get("/semantic_cache/entries/2")
     assert response.status_code == status.HTTP_200_OK
-    
+
     # Try to delete non-existent entry
     response = client.delete("/semantic_cache/entries/999")
     assert response.status_code == status.HTTP_404_NOT_FOUND
-    
+
     # Try to delete when cache is disabled
-    client.post(
-        "/semantic_cache/config",
-        json={"enabled": False}
-    )
-    
+    client.post("/semantic_cache/config", json={"enabled": False})
+
     response = client.delete("/semantic_cache/entries/0")
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert "not enabled" in response.json()["detail"].lower()
+
 
 def test_save_cache_success(load_model):
     """Test saving cache to file successfully"""
     # Enable cache
     client.post(
         "/semantic_cache/config",
-        json={
-            "enabled": True,
-            "similarity_threshold": 0.85,
-            "max_cache_size": 1000
-        }
+        json={"enabled": True, "similarity_threshold": 0.85, "max_cache_size": 1000},
     )
-    
+
     # Clear cache
     client.post("/semantic_cache/clear")
-    
+
     # Add some entries
     prompts = [
         "What is the capital of France?",
         "Explain quantum physics in simple terms.",
-        "Write a poem about mountains."
+        "Write a poem about mountains.",
     ]
-    
+
     for prompt in prompts:
         client.post(
             "/v1/chat/completions/",
             json={
                 "model": TEST_MODEL_NAME,
-                "messages": [{"role": "user", "content": prompt}]
-            }
+                "messages": [{"role": "user", "content": prompt}],
+            },
         )
-    
+
     # Save cache
-    response = client.post(
-        "/semantic_cache/save",
-        json={"filepath": "/tmp/test_cache_save.json"}
-    )
-    
+    response = client.post("/semantic_cache/save", json={"filepath": "/tmp/test_cache_save.json"})
+
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["detail"] == "Cache saved successfully"
     assert response.json()["stats"]["saved_entries"] == 3
     assert response.json()["stats"]["filepath"] == "/tmp/test_cache_save.json"
     assert "size_mb" in response.json()["stats"]
-    
+
     # Verify file exists
     import os
+
     assert os.path.exists("/tmp/test_cache_save.json")
-    
+
     # Cleanup
     os.remove("/tmp/test_cache_save.json")
+
 
 def test_save_cache_when_disabled():
     """Test that saving cache when disabled returns 400"""
     # Disable cache
-    client.post(
-        "/semantic_cache/config",
-        json={"enabled": False}
-    )
-    
+    client.post("/semantic_cache/config", json={"enabled": False})
+
     # Try to save
-    response = client.post(
-        "/semantic_cache/save",
-        json={"filepath": "/tmp/test_cache.json"}
-    )
-    
+    response = client.post("/semantic_cache/save", json={"filepath": "/tmp/test_cache.json"})
+
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert "not enabled" in response.json()["detail"].lower()
+
 
 def test_load_cache_success(load_model):
     """Test loading cache from file successfully"""
@@ -1627,16 +1715,12 @@ def test_load_cache_success(load_model):
     # Enable cache
     client.post(
         "/semantic_cache/config",
-        json={
-            "enabled": True,
-            "similarity_threshold": 0.85,
-            "max_cache_size": 1000
-        }
+        json={"enabled": True, "similarity_threshold": 0.85, "max_cache_size": 1000},
     )
-    
+
     # Clear cache
     client.post("/semantic_cache/clear")
-    
+
     # Create a valid cache file
     cache_data = {
         "db_type": "in_memory",
@@ -1652,14 +1736,11 @@ def test_load_cache_success(load_model):
                 "response": {
                     "message": {
                         "role": "assistant",
-                        "content": "AI is artificial intelligence."
+                        "content": "AI is artificial intelligence.",
                     },
-                    "usage": {
-                        "completion_tokens": 10,
-                        "total_tokens": 10
-                    }
+                    "usage": {"completion_tokens": 10, "total_tokens": 10},
                 },
-                "model_name": TEST_MODEL_NAME
+                "model_name": TEST_MODEL_NAME,
             },
             {
                 "embedding_id": 1,
@@ -1668,58 +1749,50 @@ def test_load_cache_success(load_model):
                 "response": {
                     "message": {
                         "role": "assistant",
-                        "content": "ML is machine learning."
+                        "content": "ML is machine learning.",
                     },
-                    "usage": {
-                        "completion_tokens": 8,
-                        "total_tokens": 8
-                    }
+                    "usage": {"completion_tokens": 8, "total_tokens": 8},
                 },
-                "model_name": TEST_MODEL_NAME
-            }
-        ]
+                "model_name": TEST_MODEL_NAME,
+            },
+        ],
     }
-    
+
     filepath = "/tmp/test_cache_load.json"
-    with open(filepath, 'w') as f:
+    with open(filepath, "w") as f:
         json.dump(cache_data, f)
-    
+
     # Load cache
-    response = client.post(
-        "/semantic_cache/load",
-        json={"filepath": filepath}
-    )
-    
+    response = client.post("/semantic_cache/load", json={"filepath": filepath})
+
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["detail"] == "Cache loaded successfully"
     assert response.json()["stats"]["loaded_entries"] == 2
     assert response.json()["stats"]["similarity_metric"] == "cosine"
     assert response.json()["stats"]["db_type"] == "in_memory"
     assert "warning" in response.json()["stats"]
-    
+
     # Verify cache has entries
     stats_response = client.get("/semantic_cache/stats")
     assert stats_response.json()["n_entries"] == 2
-    
+
     # Cleanup
     os.remove(filepath)
+
 
 def test_load_cache_file_not_found():
     """Test loading from non-existent file returns 404"""
     # Enable cache
-    client.post(
-        "/semantic_cache/config",
-        json={"enabled": True}
-    )
-    
+    client.post("/semantic_cache/config", json={"enabled": True})
+
     # Try to load non-existent file
     response = client.post(
-        "/semantic_cache/load",
-        json={"filepath": "/nonexistent/path/cache.json"}
+        "/semantic_cache/load", json={"filepath": "/nonexistent/path/cache.json"}
     )
-    
+
     assert response.status_code == status.HTTP_404_NOT_FOUND
     assert "not found" in response.json()["detail"].lower()
+
 
 def test_load_cache_exceeds_max_size(load_model):
     """Test loading cache that exceeds max_cache_size returns 422"""
@@ -1732,55 +1805,49 @@ def test_load_cache_exceeds_max_size(load_model):
         json={
             "enabled": True,
             "similarity_threshold": 0.85,
-            "max_cache_size": 5  # Small limit
-        }
+            "max_cache_size": 5,  # Small limit
+        },
     )
-    
+
     # Create cache file with 10 entries (exceeds limit)
     entries = []
     for i in range(10):
-        entries.append({
-            "embedding_id": i,
-            "embedding": [0.1 * i] * 384,
-            "prompt": f"prompt {i}",
-            "response": {
-                "message": {
-                    "role": "assistant",
-                    "content": f"response {i}"
+        entries.append(
+            {
+                "embedding_id": i,
+                "embedding": [0.1 * i] * 384,
+                "prompt": f"prompt {i}",
+                "response": {
+                    "message": {"role": "assistant", "content": f"response {i}"},
+                    "usage": {"completion_tokens": 5, "total_tokens": 5},
                 },
-                "usage": {
-                    "completion_tokens": 5,
-                    "total_tokens": 5
-                }
-            },
-            "model_name": TEST_MODEL_NAME
-        })
-    
+                "model_name": TEST_MODEL_NAME,
+            }
+        )
+
     cache_data = {
         "db_type": "in_memory",
         "version": "1.0",
         "similarity_metric": "cosine",
         "next_id": 10,
         "n_entries": 10,
-        "entries": entries
+        "entries": entries,
     }
-    
+
     filepath = "/tmp/test_cache_large.json"
-    with open(filepath, 'w') as f:
+    with open(filepath, "w") as f:
         json.dump(cache_data, f)
-    
+
     # Try to load
-    response = client.post(
-        "/semantic_cache/load",
-        json={"filepath": filepath}
-    )
-    
+    response = client.post("/semantic_cache/load", json={"filepath": filepath})
+
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
     assert "exceeds" in response.json()["detail"].lower()
     assert "max_cache_size" in response.json()["detail"].lower()
-    
+
     # Cleanup
     os.remove(filepath)
+
 
 @pytest.mark.parametrize("load_model", ["native"], indirect=True)
 def test_semantic_cache_multi_step_tool_execution(load_model):
@@ -1790,147 +1857,147 @@ def test_semantic_cache_multi_step_tool_execution(load_model):
     # Enable cache
     client.post(
         "/semantic_cache/config",
-        json={
-            "enabled": True,
-            "similarity_threshold": 0.85,
-            "max_cache_size": 1000
-        }
+        json={"enabled": True, "similarity_threshold": 0.85, "max_cache_size": 1000},
     )
-    
+
     # Clear cache
     client.post("/semantic_cache/clear")
-    
+
     # Define tools
-    tools = [{
-        "type": "function",
-        "function": {
-            "name": "convert_temperature",
-            "description": "Convert Celsius to Fahrenheit.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "celsius": {"type": "number"}
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "convert_temperature",
+                "description": "Convert Celsius to Fahrenheit.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"celsius": {"type": "number"}},
+                    "required": ["celsius"],
                 },
-                "required": ["celsius"]
-            }
+            },
         }
-    }]
-    
+    ]
+
     # STEP 1: Initial user query (should be CACHED)
     step1_messages = [
-        {"role": "system", "content": "You are a helpful assistant with access to tools."},
-        {"role": "user", "content": "Convert 25°C to Fahrenheit using the tool."}
+        {
+            "role": "system",
+            "content": "You are a helpful assistant with access to tools.",
+        },
+        {"role": "user", "content": "Convert 25°C to Fahrenheit using the tool."},
     ]
-    
+
     response1 = client.post(
         "/v1/chat/completions/",
-        json={
-            "model": TEST_MODEL_NAME,
-            "messages": step1_messages,
-            "tools": tools
-        }
+        json={"model": TEST_MODEL_NAME, "messages": step1_messages, "tools": tools},
     )
-    
+
     assert response1.status_code == status.HTTP_200_OK
     response1_data = response1.json()
-    
+
     # Should get tool_calls in response
     assert response1_data["choices"][0]["message"]["tool_calls"] is not None
     assert len(response1_data["choices"][0]["message"]["tool_calls"]) > 0
-    assert response1_data["choices"][0]["message"]["tool_calls"][0]["function"]["name"] == "convert_temperature"
-    
+    assert (
+        response1_data["choices"][0]["message"]["tool_calls"][0]["function"]["name"]
+        == "convert_temperature"
+    )
+
     # Verify it was cached (not a cache hit, but stored)
     assert "-cached" not in response1_data["id"]
-    
+
     # Verify cache has 1 entry
     stats_response = client.get("/semantic_cache/stats")
     assert stats_response.json()["enabled"] == True
     assert stats_response.json()["n_entries"] == 1
-    
+
     # STEP 2: Tool execution response (should NOT be cached - has role='tool')
     step2_messages = [
-        {"role": "system", "content": "You are a helpful assistant with access to tools."},
+        {
+            "role": "system",
+            "content": "You are a helpful assistant with access to tools.",
+        },
         {"role": "user", "content": "Convert 25°C to Fahrenheit using the tool."},
         {
             "role": "assistant",
             "content": "",
-            "tool_calls": [{
-                "type": "function",
-                "id": "call_abc123",
-                "function": {
-                    "name": "convert_temperature",
-                    "arguments": '{"celsius": 25}'
+            "tool_calls": [
+                {
+                    "type": "function",
+                    "id": "call_abc123",
+                    "function": {
+                        "name": "convert_temperature",
+                        "arguments": '{"celsius": 25}',
+                    },
                 }
-            }]
+            ],
         },
-        {
-            "role": "tool",
-            "tool_call_id": "call_abc123",
-            "content": '{"result": 77.0}'
-        },
-        {"role": "user", "content": "Please provide the final answer."}
+        {"role": "tool", "tool_call_id": "call_abc123", "content": '{"result": 77.0}'},
+        {"role": "user", "content": "Please provide the final answer."},
     ]
-    
+
     response2 = client.post(
         "/v1/chat/completions/",
-        json={
-            "model": TEST_MODEL_NAME,
-            "messages": step2_messages,
-            "tools": tools
-        }
+        json={"model": TEST_MODEL_NAME, "messages": step2_messages, "tools": tools},
     )
-    
+
     assert response2.status_code == status.HTTP_200_OK
     response2_data = response2.json()
-    
+
     # Should get a text response (not tool_calls)
     assert response2_data["choices"][0]["message"]["content"] is not None
     assert "77" in response2_data["choices"][0]["message"]["content"]
-    
+
     # Should NOT be cached (not a cache hit)
     assert "-cached" not in response2_data["id"]
-    
+
     # Cache should still have only 1 entry (step 2 was not cached)
     stats_response = client.get("/semantic_cache/stats")
     assert stats_response.json()["n_entries"] == 1
-    
+
     # STEP 3: Repeat initial query (should be CACHE HIT from step 1)
     response3 = client.post(
         "/v1/chat/completions/",
         json={
             "model": TEST_MODEL_NAME,
             "messages": step1_messages,  # Same as step 1
-            "tools": tools
-        }
+            "tools": tools,
+        },
     )
-    
+
     assert response3.status_code == status.HTTP_200_OK
     response3_data = response3.json()
-    
+
     # Should be a cached response
     assert "-cached" in response3_data["id"]
-    
+
     # Should have same tool_calls as step 1
     assert response3_data["choices"][0]["message"]["tool_calls"] is not None
-    assert response1_data["choices"][0]["message"]["tool_calls"] == \
-           response3_data["choices"][0]["message"]["tool_calls"]
-    
+    assert (
+        response1_data["choices"][0]["message"]["tool_calls"]
+        == response3_data["choices"][0]["message"]["tool_calls"]
+    )
+
     # Cache should still have only 1 entry
     stats_response = client.get("/semantic_cache/stats")
     assert stats_response.json()["n_entries"] == 1
-    
+
     # STEP 4: Verify cache entry details
     entries_response = client.get("/semantic_cache/entries?max_entries=10")
     assert entries_response.status_code == status.HTTP_200_OK
     entries_data = entries_response.json()
-    
+
     assert entries_data["total"] == 1
     assert len(entries_data["entries"]) == 1
-    
+
     cached_entry = entries_data["entries"][0]
     assert cached_entry["model_name"] == TEST_MODEL_NAME
     assert cached_entry["prompt"] == "Convert 25°C to Fahrenheit using the tool."
     assert "message" in cached_entry["response"]
     assert cached_entry["response"]["message"]["role"] == "assistant"
     assert cached_entry["response"]["message"]["tool_calls"] is not None
-    assert cached_entry["response"]["message"]["tool_calls"][0]["function"]["name"] == "convert_temperature"
+    assert (
+        cached_entry["response"]["message"]["tool_calls"][0]["function"]["name"]
+        == "convert_temperature"
+    )

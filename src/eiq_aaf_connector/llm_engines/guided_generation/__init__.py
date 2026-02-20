@@ -11,4 +11,4 @@
 
 from .ToolsLogitsProcessor import ToolsLogitsProcessor
 
-__all__ = ['ToolsLogitsProcessor']
+__all__ = ["ToolsLogitsProcessor"]

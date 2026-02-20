@@ -15,30 +15,30 @@ from typing import Any, Dict, Optional
 
 class CachePolicy(ABC):
     """Abstract base class for cache policies."""
-    
+
     @abstractmethod
     def get(self, prompt: str, model_name: str) -> Optional[Dict[str, Any]]:
         """
         Try to get a cached response for the given prompt.
-        
+
         Args:
             prompt: The input prompt.
             model_name: The model name to filter cache entries.
-            
+
         Returns:
             Cached response dictionary if found, None otherwise.
         """
-    
+
     @abstractmethod
     def put(self, prompt: str, response: Dict[str, Any], model_name: str) -> int:
         """
         Store a prompt-response pair in the cache.
-        
+
         Args:
             prompt: The input prompt.
             response: The model's response dictionary.
             model_name: The model name.
-            
+
         Returns:
             The embedding ID of the cached entry.
         """

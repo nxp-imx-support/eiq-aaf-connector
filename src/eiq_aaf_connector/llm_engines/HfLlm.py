@@ -21,8 +21,8 @@ from .Llm import Llm
 
 logger = get_logger(__name__)
 
-class HfLlm(Llm):
 
+class HfLlm(Llm):
     @override
     def load_model(self) -> None:
         """Load the HuggingFace model and set up generation config."""
@@ -37,11 +37,11 @@ class HfLlm(Llm):
         except Exception as e:
             logger.error(f"Failed to load model {self._name}: {e}")
             raise
-    
+
     @override
     def pre_parse_request(self, request: ChatRequest) -> ChatRequest:
-        """ Pre-parse messages. Squash part-based content into text.
-            and ignore unsupported content types.
+        """Pre-parse messages. Squash part-based content into text.
+        and ignore unsupported content types.
         """
         request = super().pre_parse_request(request)
 
@@ -78,31 +78,33 @@ class HfLlm(Llm):
             tuple: (inputs dict, tools_schema str or None) ready for generation
         """
         request = self.pre_parse_request(request)
-        
+
         # Convert tools to OpenAI format if present
         tools_json = None
         tools_schema = None
         if request.tools:
-            tools_json = json.loads(request.tools) if isinstance(request.tools, str) else request.tools
+            tools_json = (
+                json.loads(request.tools) if isinstance(request.tools, str) else request.tools
+            )
             function_collection = FunctionSchemaCollection.from_openai_format(tools_json)
             tools_schema = function_collection.to_json_schema()
-        
+
         # Apply chat template
         prompt = self.tokenizer.apply_chat_template(
             conversation=[msg.model_dump() for msg in request.messages],
             tokenize=False,
             add_generation_prompt=True,
-            tools=[tool.model_dump() for tool in request.tools] if request.tools else None
+            tools=[tool.model_dump() for tool in request.tools] if request.tools else None,
         )
 
         # Print full prompt with template applied for debugging
         logger.debug(prompt)
-        
+
         # Tokenize and check length
         inputs = self.tokenizer(prompt, return_tensors="pt")
         truncated = False
-        
-        while inputs['input_ids'].shape[1] > self.max_prompt_size:
+
+        while inputs["input_ids"].shape[1] > self.max_prompt_size:
             truncated = False
             if request.messages:
                 # Preserve system message if it exists
@@ -113,21 +115,21 @@ class HfLlm(Llm):
                 elif len(request.messages) > 1:
                     request.messages.pop(0)
                     truncated = True
-                
+
                 # Re-apply chat template with truncated messages
                 # FIXME: This should work with tokenize=True
                 prompt = self.tokenizer.apply_chat_template(
                     conversation=[msg.model_dump() for msg in request.messages],
                     tokenize=False,
                     add_generation_prompt=True,
-                    tools=tools_json
+                    tools=tools_json,
                 )
                 inputs = self.tokenizer(prompt, return_tensors="pt")
-            
+
             if not truncated:
                 raise ValueError("Prompt cannot fit in context window")
-        
+
         if truncated:
             logger.warning("Prompt truncated to fit context window")
-        
+
         return inputs, tools_schema

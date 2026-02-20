@@ -16,131 +16,135 @@ from unittest.mock import Mock, patch
 from fastapi import BackgroundTasks
 
 # Add src to path for imports
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'src'))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
 from src.eiq_aaf_connector.model_manager.ModelManager import MMOpStatus, ModelManager
 from src.eiq_aaf_connector.models.models import LlmConfig, ServerConfig
 
+
 class TestModelManagerLoadModel:
-    
     def setup_method(self):
         # Mock config_manager.get_server_config() to return empty list for available models
-        with patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager') as mock_config_manager:
-            mock_config_manager.get_server_config.return_value = ServerConfig(model_config_path="",
-                                                                              model_tokenizer_path="",
-                                                                              log_level= "",
-                                                                              available_models=[])
+        with patch(
+            "src.eiq_aaf_connector.model_manager.ModelManager.config_manager"
+        ) as mock_config_manager:
+            mock_config_manager.get_server_config.return_value = ServerConfig(
+                model_config_path="",
+                model_tokenizer_path="",
+                log_level="",
+                available_models=[],
+            )
             self.model_manager = ModelManager()
             self.model_manager.llmFactory = Mock()
-    
+
     def test_load_model_success_without_background_tasks(self):
         """Test successful model loading without background tasks"""
         mock_llm = Mock()
         mock_llm.load_model.return_value = None
-        self.model_manager.llmFactory.create.return_value = mock_llm # type: ignore
-        
+        self.model_manager.llmFactory.create.return_value = mock_llm  # type: ignore
+
         model_config = LlmConfig(
             name="test_model",
             description="Test model",
             type="text",
             tool_calling="",
             llm_path="/path/to/llm",
-            tokenizer_path="/path/to/tokenizer"
+            tokenizer_path="/path/to/tokenizer",
         )
-        
-        result = self.model_manager._ModelManager__load_model(model_config) # type: ignore
-        
+
+        result = self.model_manager._ModelManager__load_model(model_config)  # type: ignore
+
         expected_params = {
             "model_name": "test_model",
             "model_description": "Test model",
             "tool_calling": "",
             "llm_path": "/path/to/llm",
             "tokenizer_path": "/path/to/tokenizer",
-            "max_prompt_size": 2047
+            "max_prompt_size": 2047,
         }
-        
-        self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params) # type: ignore
+
+        self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params)  # type: ignore
         mock_llm.load_model.assert_called_once()
         assert self.model_manager.models["test_model"] == mock_llm
         assert result == MMOpStatus.SUCCESS
-    
+
     def test_load_model_success_with_background_tasks(self):
         """Test successful model loading with background tasks"""
         mock_llm = Mock()
         mock_background_tasks = Mock(spec=BackgroundTasks)
-        self.model_manager.llmFactory.create.return_value = mock_llm # type: ignore
-        
+        self.model_manager.llmFactory.create.return_value = mock_llm  # type: ignore
+
         model_config = LlmConfig(
             name="test_model",
             description="Test model",
             type="text",
             tool_calling="",
             llm_path="/path/to/llm",
-            tokenizer_path="/path/to/tokenizer"
+            tokenizer_path="/path/to/tokenizer",
         )
-        
-        result = self.model_manager._ModelManager__load_model(model_config, mock_background_tasks) # type: ignore
-        
+
+        result = self.model_manager._ModelManager__load_model(model_config, mock_background_tasks)  # type: ignore
+
         expected_params = {
             "model_name": "test_model",
             "model_description": "Test model",
             "tool_calling": "",
             "llm_path": "/path/to/llm",
             "tokenizer_path": "/path/to/tokenizer",
-            "max_prompt_size": 2047
+            "max_prompt_size": 2047,
         }
-        
-        self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params) # type: ignore
+
+        self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params)  # type: ignore
         mock_background_tasks.add_task.assert_called_once_with(mock_llm.load_model)
         mock_llm.load_model.assert_not_called()
         assert self.model_manager.models["test_model"] == mock_llm
         assert result == MMOpStatus.IN_PROGRESS
-    
+
     def test_load_model_factory_returns_none(self):
         """Test model loading when factory returns None"""
-        self.model_manager.llmFactory.create.return_value = None # type: ignore
-        
+        self.model_manager.llmFactory.create.return_value = None  # type: ignore
+
         model_config = LlmConfig(
             name="test_model",
             description="Test model",
             type="invalid_type",
             tool_calling="",
             llm_path="/path/to/llm",
-            tokenizer_path="/path/to/tokenizer"
+            tokenizer_path="/path/to/tokenizer",
         )
-        
-        result = self.model_manager._ModelManager__load_model(model_config) # type: ignore
-        
+
+        result = self.model_manager._ModelManager__load_model(model_config)  # type: ignore
+
         assert len(self.model_manager.models) == 0
         assert result == MMOpStatus.INVALID_REQUEST
-    
+
     def test_load_model_overwrites_existing_model(self):
         """Test loading model overwrites existing model with same name"""
         old_mock_llm = Mock()
         new_mock_llm = Mock()
         self.model_manager.models["test_model"] = old_mock_llm
-        self.model_manager.llmFactory.create.return_value = new_mock_llm # type: ignore
-        
+        self.model_manager.llmFactory.create.return_value = new_mock_llm  # type: ignore
+
         model_config = LlmConfig(
             name="test_model",
             description="New test model",
             type="text",
             tool_calling="",
             llm_path="/new/path/to/llm",
-            tokenizer_path="/new/path/to/tokenizer"
+            tokenizer_path="/new/path/to/tokenizer",
         )
-        
-        result = self.model_manager._ModelManager__load_model(model_config) # type: ignore
-        
+
+        result = self.model_manager._ModelManager__load_model(model_config)  # type: ignore
+
         assert self.model_manager.models["test_model"] == new_mock_llm
         assert self.model_manager.models["test_model"] != old_mock_llm
         assert result == MMOpStatus.SUCCESS
-    
+
     def test_load_model_with_empty_strings(self):
         """Test model loading with empty string values"""
         mock_llm = Mock()
-        self.model_manager.llmFactory.create.return_value = mock_llm # type: ignore
-        
+        self.model_manager.llmFactory.create.return_value = mock_llm  # type: ignore
+
         model_config = LlmConfig(
             name="",
             description="",
@@ -148,29 +152,31 @@ class TestModelManagerLoadModel:
             tool_calling="",
             llm_path="",
             tokenizer_path="",
-            max_prompt_size=0
+            max_prompt_size=0,
         )
-        
-        result = self.model_manager._ModelManager__load_model(model_config) # type: ignore
-        
+
+        result = self.model_manager._ModelManager__load_model(model_config)  # type: ignore
+
         expected_params = {
             "model_name": "",
             "model_description": "",
             "tool_calling": "",
             "llm_path": "",
             "tokenizer_path": "",
-            "max_prompt_size": 0
+            "max_prompt_size": 0,
         }
-        
-        self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params) # type: ignore
+
+        self.model_manager.llmFactory.create.assert_called_once_with(  # type: ignore
+            "text", expected_params
+        )
         assert self.model_manager.models[""] == mock_llm
         assert result == MMOpStatus.SUCCESS
-    
+
     def test_load_model_factory_create_called_with_correct_params(self):
         """Test factory create is called with exactly the expected parameters"""
         mock_llm = Mock()
-        self.model_manager.llmFactory.create.return_value = mock_llm # type: ignore
-        
+        self.model_manager.llmFactory.create.return_value = mock_llm  # type: ignore
+
         model_config = LlmConfig(
             name="param_test_model",
             description="Parameter test",
@@ -178,12 +184,12 @@ class TestModelManagerLoadModel:
             tool_calling="non-native",
             llm_path="/custom/llm/path",
             tokenizer_path="/custom/tokenizer/path",
-            max_prompt_size=8888
+            max_prompt_size=8888,
         )
-        
-        self.model_manager._ModelManager__load_model(model_config) # type: ignore
-        
-        call_args = self.model_manager.llmFactory.create.call_args # type: ignore
+
+        self.model_manager._ModelManager__load_model(model_config)  # type: ignore
+
+        call_args = self.model_manager.llmFactory.create.call_args  # type: ignore
         assert call_args[0][0] == "custom_type"
         params = call_args[0][1]
         assert params["model_name"] == "param_test_model"
@@ -193,53 +199,54 @@ class TestModelManagerLoadModel:
         assert params["tokenizer_path"] == "/custom/tokenizer/path"
         assert params["max_prompt_size"] == 8888
         assert len(params) == 6
-    
+
     def test_load_model_background_tasks_none_explicitly(self):
         """Test model loading with explicitly None background tasks"""
         mock_llm = Mock()
-        self.model_manager.llmFactory.create.return_value = mock_llm # type: ignore
-        
+        self.model_manager.llmFactory.create.return_value = mock_llm  # type: ignore
+
         model_config = LlmConfig(
             name="explicit_none_test",
             description="Test",
             type="text",
             tool_calling="",
             llm_path="/path",
-            tokenizer_path="/tokenizer"
+            tokenizer_path="/tokenizer",
         )
-        
-        result = self.model_manager._ModelManager__load_model(model_config, None) # type: ignore
-        
+
+        result = self.model_manager._ModelManager__load_model(model_config, None)  # type: ignore
+
         mock_llm.load_model.assert_called_once()
         assert result == MMOpStatus.SUCCESS
 
+
 class TestModelManagerInitialization:
     """Test ModelManager initialization with different configurations"""
-    
+
     @staticmethod
     def create_mock_server_config(available_models=None, log_level="INFO"):
         """Helper function to create mock ServerConfig"""
         if available_models is None:
             available_models = []
-        
+
         return ServerConfig(
             model_config_path="",
             log_level=log_level,
             available_models=available_models,
-            model_tokenizer_path=""
+            model_tokenizer_path="",
         )
 
-    @patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager')
+    @patch("src.eiq_aaf_connector.model_manager.ModelManager.config_manager")
     def test_init_with_no_models(self, mock_config_manager):
         """Test initialization when no models are configured"""
         mock_config_manager.get_server_config.return_value = self.create_mock_server_config([])
-        
+
         model_manager = ModelManager()
-        
+
         assert len(model_manager.models) == 0
         mock_config_manager.get_server_config.assert_called_once()
-    
-    @patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager')
+
+    @patch("src.eiq_aaf_connector.model_manager.ModelManager.config_manager")
     def test_init_with_disabled_models(self, mock_config_manager):
         """Test initialization with disabled models (should not load)"""
         disabled_model = LlmConfig(
@@ -249,16 +256,18 @@ class TestModelManagerInitialization:
             enabled=False,  # Model is disabled
             tool_calling="",
             llm_path="/path/to/llm",
-            tokenizer_path="/path/to/tokenizer"
+            tokenizer_path="/path/to/tokenizer",
         )
-        mock_config_manager.get_server_config.return_value = self.create_mock_server_config([disabled_model])
-        
+        mock_config_manager.get_server_config.return_value = self.create_mock_server_config(
+            [disabled_model]
+        )
+
         model_manager = ModelManager()
-        
+
         assert len(model_manager.models) == 0
-    
-    @patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager')
-    @patch('src.eiq_aaf_connector.model_manager.ModelManager.LlmFactory')
+
+    @patch("src.eiq_aaf_connector.model_manager.ModelManager.config_manager")
+    @patch("src.eiq_aaf_connector.model_manager.ModelManager.LlmFactory")
     def test_init_with_enabled_models(self, mock_llm_factory_class, mock_config_manager):
         """Test initialization with enabled models"""
         enabled_model = LlmConfig(
@@ -268,25 +277,27 @@ class TestModelManagerInitialization:
             enabled=True,
             tool_calling="",
             llm_path="/path/to/llm",
-            tokenizer_path="/path/to/tokenizer"
+            tokenizer_path="/path/to/tokenizer",
         )
-        mock_config_manager.get_server_config.return_value = self.create_mock_server_config([enabled_model])
-        
+        mock_config_manager.get_server_config.return_value = self.create_mock_server_config(
+            [enabled_model]
+        )
+
         # Mock the factory instance and its create method
         mock_factory_instance = Mock()
         mock_llm = Mock()
         mock_factory_instance.create.return_value = mock_llm
         mock_llm_factory_class.return_value = mock_factory_instance
-        
+
         model_manager = ModelManager()
-        
+
         # Verify the model was loaded
         assert len(model_manager.models) == 1
         assert "enabled_model" in model_manager.models
         mock_llm.load_model.assert_called_once()
-    
-    @patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager')
-    @patch('src.eiq_aaf_connector.model_manager.ModelManager.LlmFactory')
+
+    @patch("src.eiq_aaf_connector.model_manager.ModelManager.config_manager")
+    @patch("src.eiq_aaf_connector.model_manager.ModelManager.LlmFactory")
     def test_init_with_failed_model_load(self, mock_llm_factory_class, mock_config_manager):
         """Test initialization when model loading fails"""
         model_config = LlmConfig(
@@ -296,25 +307,29 @@ class TestModelManagerInitialization:
             enabled=True,
             tool_calling="",
             llm_path="/path/to/llm",
-            tokenizer_path="/path/to/tokenizer"
+            tokenizer_path="/path/to/tokenizer",
         )
-        mock_config_manager.get_server_config.return_value = self.create_mock_server_config([model_config])
-        
+        mock_config_manager.get_server_config.return_value = self.create_mock_server_config(
+            [model_config]
+        )
+
         # Mock factory to return None (simulating failure)
         mock_factory_instance = Mock()
         mock_factory_instance.create.return_value = None
         mock_llm_factory_class.return_value = mock_factory_instance
-        
-        with patch('src.eiq_aaf_connector.model_manager.ModelManager.logger') as mock_logger:
+
+        with patch("src.eiq_aaf_connector.model_manager.ModelManager.logger") as mock_logger:
             model_manager = ModelManager()
-            
+
             # Verify error was logged
             mock_logger.error.assert_called_with("Couldn't load model failing_model")
             assert len(model_manager.models) == 0
-    
-    @patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager')
-    @patch('src.eiq_aaf_connector.model_manager.ModelManager.LlmFactory')
-    def test_init_with_mixed_enabled_disabled_models(self, mock_llm_factory_class, mock_config_manager):
+
+    @patch("src.eiq_aaf_connector.model_manager.ModelManager.config_manager")
+    @patch("src.eiq_aaf_connector.model_manager.ModelManager.LlmFactory")
+    def test_init_with_mixed_enabled_disabled_models(
+        self, mock_llm_factory_class, mock_config_manager
+    ):
         """Test initialization with mix of enabled and disabled models"""
         enabled_model = LlmConfig(
             name="enabled_model",
@@ -323,7 +338,7 @@ class TestModelManagerInitialization:
             enabled=True,
             tool_calling="native",
             llm_path="/path/to/enabled",
-            tokenizer_path="/path/to/tokenizer1"
+            tokenizer_path="/path/to/tokenizer1",
         )
         disabled_model = LlmConfig(
             name="disabled_model",
@@ -332,27 +347,29 @@ class TestModelManagerInitialization:
             enabled=False,  # Disabled
             tool_calling="",
             llm_path="/path/to/disabled",
-            tokenizer_path="/path/to/tokenizer2"
+            tokenizer_path="/path/to/tokenizer2",
         )
-        mock_config_manager.get_server_config.return_value = self.create_mock_server_config([enabled_model, disabled_model])
-        
+        mock_config_manager.get_server_config.return_value = self.create_mock_server_config(
+            [enabled_model, disabled_model]
+        )
+
         # Mock the factory instance and its create method
         mock_factory_instance = Mock()
         mock_llm = Mock()
         mock_factory_instance.create.return_value = mock_llm
         mock_llm_factory_class.return_value = mock_factory_instance
-        
+
         model_manager = ModelManager()
-        
+
         # Verify only enabled model was loaded
         assert len(model_manager.models) == 1
         assert "enabled_model" in model_manager.models
         assert "disabled_model" not in model_manager.models
         mock_factory_instance.create.assert_called_once()
         mock_llm.load_model.assert_called_once()
-    
-    @patch('src.eiq_aaf_connector.model_manager.ModelManager.config_manager')
-    @patch('src.eiq_aaf_connector.model_manager.ModelManager.LlmFactory')
+
+    @patch("src.eiq_aaf_connector.model_manager.ModelManager.config_manager")
+    @patch("src.eiq_aaf_connector.model_manager.ModelManager.LlmFactory")
     def test_init_with_some_failed_loads(self, mock_llm_factory_class, mock_config_manager):
         """Test initialization when some models fail to load"""
         model1 = LlmConfig(
@@ -362,7 +379,7 @@ class TestModelManagerInitialization:
             enabled=True,
             tool_calling="",
             llm_path="/path/to/successful",
-            tokenizer_path="/path/to/tokenizer1"
+            tokenizer_path="/path/to/tokenizer1",
         )
         model2 = LlmConfig(
             name="failing_model",
@@ -371,24 +388,26 @@ class TestModelManagerInitialization:
             enabled=True,
             tool_calling="",
             llm_path="/path/to/failing",
-            tokenizer_path="/path/to/tokenizer2"
+            tokenizer_path="/path/to/tokenizer2",
         )
-        mock_config_manager.get_server_config.return_value = self.create_mock_server_config([model1, model2])
-        
+        mock_config_manager.get_server_config.return_value = self.create_mock_server_config(
+            [model1, model2]
+        )
+
         # Mock factory to return success for first model, None for second
         mock_factory_instance = Mock()
         mock_successful_llm = Mock()
         mock_factory_instance.create.side_effect = [mock_successful_llm, None]
         mock_llm_factory_class.return_value = mock_factory_instance
-        
-        with patch('src.eiq_aaf_connector.model_manager.ModelManager.logger') as mock_logger:
+
+        with patch("src.eiq_aaf_connector.model_manager.ModelManager.logger") as mock_logger:
             model_manager = ModelManager()
-            
+
             # Verify only successful model was loaded
             assert len(model_manager.models) == 1
             assert "successful_model" in model_manager.models
             assert "failing_model" not in model_manager.models
-            
+
             # Verify error was logged for failing model
             mock_logger.error.assert_called_with("Couldn't load model failing_model")
             mock_successful_llm.load_model.assert_called_once()

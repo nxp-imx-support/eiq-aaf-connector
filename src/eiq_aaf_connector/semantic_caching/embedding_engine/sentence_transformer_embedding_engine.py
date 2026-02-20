@@ -16,40 +16,41 @@ from .base_embedding_engine import EmbeddingEngine
 
 class SentenceTransformerEmbeddingEngine(EmbeddingEngine):
     """SentenceTransformer implementation of embedding engine."""
-    
+
     def __init__(self, model_name: str = "sentence-transformers/all-MiniLM-L6-v2"):
         """
         Initialize a SentenceTransformer embedding engine.
-        
+
         Args:
             model_name: Name of the SentenceTransformer model to use for embeddings.
         """
         self.model_name = model_name
         self._model = None
-    
+
     @property
     def model(self):
         """
         Lazy load the model to avoid loading it during initialization.
-        
+
         Returns:
             The SentenceTransformer model instance.
         """
         if self._model is None:
             from sentence_transformers import SentenceTransformer
+
             self._model = SentenceTransformer(self.model_name)
         return self._model
-    
+
     def get_embedding(self, text: str) -> List[float]:
         """
         Get embedding for the provided text using SentenceTransformer.
-        
+
         Args:
             text: The text to embed.
-            
+
         Returns:
             The embedding vector as a list of floats.
-            
+
         Raises:
             Exception: If there's an error getting the embedding.
         """

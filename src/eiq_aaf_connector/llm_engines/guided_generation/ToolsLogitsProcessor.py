@@ -19,36 +19,43 @@ from .OutlinesLogitsProcessor import OutlinesLogitsProcessor
 
 logger = get_logger(__name__)
 
+
 class ToolsLogitsProcessor(OutlinesLogitsProcessor):
-            def __init__(self, tool_call_tag: str, tokenizer, tool_call_schema="{}"):
-                super().__init__(tokenizer=tokenizer, schema=tool_call_schema)
+    def __init__(self, tool_call_tag: str, tokenizer, tool_call_schema="{}"):
+        super().__init__(tokenizer=tokenizer, schema=tool_call_schema)
 
-                self.tool_call_tag = tool_call_tag
-                self.tool_call_schema = tool_call_schema
-                self.is_active = False
-            
-            @override
-            def reset_guide(self):
-                 self.is_active = False
-                 return super().reset_guide()
+        self.tool_call_tag = tool_call_tag
+        self.tool_call_schema = tool_call_schema
+        self.is_active = False
 
-            @override
-            def __call__(self, input_ids: torch.LongTensor, scores: np.ndarray, new_prompt: bool = False, **kwargs) -> np.ndarray:
-                if new_prompt:
-                    self.reset_guide()
+    @override
+    def reset_guide(self):
+        self.is_active = False
+        return super().reset_guide()
 
-                if not self.is_active:
-                    token = np.argmax(scores, axis=-1, keepdims=True).astype("int32")
+    @override
+    def __call__(
+        self,
+        input_ids: torch.LongTensor,
+        scores: np.ndarray,
+        new_prompt: bool = False,
+        **kwargs,
+    ) -> np.ndarray:
+        if new_prompt:
+            self.reset_guide()
 
-                    if self.tokenizer.decode(token[0]) == self.tool_call_tag:
-                        logger.debug("Got start tag!")
-                        self.is_active = True
-                    return token
-                
-                if self.guide.is_finished():
-                    self.is_active = False
-                    return np.array(self.tokenizer.encode("</tool_call>"))
-                
-                masked_scores = self.apply_mask(scores)
+        if not self.is_active:
+            token = np.argmax(scores, axis=-1, keepdims=True).astype("int32")
 
-                return self.select_token(masked_scores)
+            if self.tokenizer.decode(token[0]) == self.tool_call_tag:
+                logger.debug("Got start tag!")
+                self.is_active = True
+            return token
+
+        if self.guide.is_finished():
+            self.is_active = False
+            return np.array(self.tokenizer.encode("</tool_call>"))
+
+        masked_scores = self.apply_mask(scores)
+
+        return self.select_token(masked_scores)
