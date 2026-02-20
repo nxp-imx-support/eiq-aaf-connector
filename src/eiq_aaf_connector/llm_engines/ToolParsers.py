@@ -42,7 +42,7 @@ class ToolParser(ABC):
                 )
             )
             parsed_response = ChatMessage(role="assistant", content="", tool_calls = [tool_call])
-        except (ValueError, KeyError) as e:
+        except (ValueError, KeyError, TypeError) as e:
             logger.debug("Didn't find tool call. Falling back to chat response")
             logger.debug(e)
             parsed_response = ChatMessage(role = "assistant", content = response)
@@ -113,8 +113,10 @@ class NativeToolParser(ToolParser):
 
         if tool_call:
             response = tool_call.group(1)
-
-        return super().parse_response(response)
+            return super().parse_response(response)
+        else:
+            logger.debug("Didn't find tool call tags. Falling back to chat response")
+            return ChatMessage(role="assistant", content=response)
 
 class ToolParserFactory:
     __typesMapping: dict[str, type[ToolParser]] = {

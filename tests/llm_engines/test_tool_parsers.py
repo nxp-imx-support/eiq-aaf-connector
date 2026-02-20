@@ -146,14 +146,12 @@ class TestNativeToolParser:
     def test_parse_response_without_tool_tags(self, mock_super_parse):
         """Test parsing response without tool call tags"""
         mock_result = Mock()
-        mock_super_parse.return_value = mock_result
         
         response = 'Regular response without tool calls'
         
         result = self.parser.parse_response(response)
         
-        mock_super_parse.assert_called_once_with(response)
-        assert result == mock_result
+        mock_super_parse.assert_not_called()
     
     @patch('src.eiq_aaf_connector.llm_engines.ToolParsers.ToolParser.parse_response')
     def test_parse_response_multiline_tool_call(self, mock_super_parse):
@@ -340,8 +338,8 @@ class TestEdgeCases:
             
             parser.parse_response(response)
             
-            # Should call super with original response since no complete tag pair found
-            mock_super.assert_called_once_with(response)
+            # Should not call parent parse_response when closing tag is missing
+            mock_super.assert_not_called()
     
     def test_native_parser_multiple_tool_calls(self):
         """Test native parser with multiple tool call tags (should match first)"""

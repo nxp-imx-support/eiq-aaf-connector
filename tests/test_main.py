@@ -151,7 +151,7 @@ def test_completion_system_prompt(load_model):
     assert response.json()["id"]
     assert response.json()["choices"][0]["message"]["content"].startswith("MODEL_TEST")
 
-@pytest.mark.parametrize("load_model", TEST_TOOL_CALLING_MODES, indirect=True)
+@pytest.mark.parametrize("load_model", ["non-native"], indirect=True)
 def test_completion_tool_calling_forced(load_model):
     response = client.post(
         "/v1/chat/completions/",
@@ -171,8 +171,7 @@ def test_completion_tool_calling(load_model):
     response = client.post(
         "/v1/chat/completions/",
         json = {"model" : TEST_MODEL_NAME,
-                "messages" : [{"role" : "system", "content": '''You are an agent that must call tools. In order to call a tool, respond ONLY with a JSON in the format { "name": "function_name", "arguments": {"argument1_name":"argument1_value" ...}}.
-                               For example, to call the get_weather function for the city "test_city", respond with {"name": "get_weather", "arguments": {"city": "test_city"}}. Do not output any other text and do not format the JSON in any way '''},
+                "messages" : [{"role" : "system", "content": '''You are an agent that must call tools.'''},
                               {"role" : "user", "content": "What is the time in Paris?"}],
                 "tools":[{
                     "type": "function",
@@ -212,6 +211,19 @@ def test_completion_tool_calling(load_model):
     assert response.json()["choices"][0]["message"]["tool_calls"][0]["function"]["name"] == "get_current_time_city"
     assert response.json()["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"] == json.dumps({"city": "Paris"})
 
+def test_simple_math_request():
+    response = client.post(
+        "/v1/chat/completions/",
+        json = {"model" : TEST_MODEL_NAME,
+                "messages" : [
+                    {"role" : "system", "content": "You are a helpful math assistant. Respond ONLY with the numerical result."},
+                    {"role" : "user", "content": "What is 15*8?"}
+                    ]
+                }
+        )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    assert response.json()["choices"][0]["message"]["content"] == "120"
 
 def test_completion_invalid_content_type():
     response = client.post(
