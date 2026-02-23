@@ -21,7 +21,7 @@ fi
 
 if [ $# -eq 0 ]; then
    echo 'Will start service now'
-   exec uv run uvicorn src.eiq_aaf_connector.main:app --host 0.0.0.0 --port 8621
+   exec uv run uvicorn src.eiq_aaf_connector.main:app --host 0.0.0.0 --port 8000
 else
    echo 'Bypassed service - closing container'
 fi

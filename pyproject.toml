@@ -29,8 +29,8 @@ dependencies = [
     "jinja2==3.1.6",
     "uvicorn>=0.34.2",
     "outlines-core>=0.2.13",
-    "torch>=2.6.0",
-    "pillow==11.0.0",
+    "torch==2.6.0",
+    "pillow==12.0.0",
     "qwen-vl-utils>=0.0.11",
     "torchvision>=0.21.0",
     "opencv-python>=4.12.0.88",
@@ -56,7 +56,7 @@ pythonpath = ["src"]
 env_files = [".env"]
 
 [tool.uv.sources]
-optimum-ara = { path = "/usr/share/python-wheels/optimum_ara-2.0.0.1-py3-none-any.whl" }
+optimum-ara = { path = "/usr/share/python-wheels/optimum_ara-2.0.0.2-py3-none-any.whl" }
 
 # =============================================================================
 # RUFF - Linting & Formatting

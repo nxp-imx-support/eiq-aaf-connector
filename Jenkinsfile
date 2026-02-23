@@ -177,6 +177,7 @@ pipeline {
                     
                     remoteExec("""
                         cd ${APP_DIR}
+                        dpkg -P eiq-aaf-connector || true
                         dpkg -i ${debFileName}
                     """)
                 }
@@ -211,7 +212,7 @@ PYTHON_EOF
                         
                         // Start connector in background with proper detachment
                         remoteExec("""
-                            source /usr/share/llm/.connector-venv/bin/activate
+                            source /usr/share/eiq/aaf_connector/venv/bin/activate
                             nohup connector > ${APP_DIR}/connector.log 2>&1 &
                             sleep 10
                         """)
@@ -265,7 +266,7 @@ JSONEOF
                     sh "mkdir -p logs"
                     
                     sh '''
-                        uv add --dev ./deps/optimum_ara-2.0.0.1-py3-none-any.whl
+                        uv add --dev ./deps/optimum_ara-2.0.0.2-py3-none-any.whl
                         uv sync --dev
                     '''
                     

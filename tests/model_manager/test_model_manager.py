@@ -61,6 +61,7 @@ class TestModelManagerLoadModel:
             "llm_path": "/path/to/llm",
             "tokenizer_path": "/path/to/tokenizer",
             "max_prompt_size": 2047,
+            "model_type": "text"
         }
 
         self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params)  # type: ignore
@@ -92,6 +93,7 @@ class TestModelManagerLoadModel:
             "llm_path": "/path/to/llm",
             "tokenizer_path": "/path/to/tokenizer",
             "max_prompt_size": 2047,
+            "model_type": "text"
         }
 
         self.model_manager.llmFactory.create.assert_called_once_with("text", expected_params)  # type: ignore
@@ -164,6 +166,7 @@ class TestModelManagerLoadModel:
             "llm_path": "",
             "tokenizer_path": "",
             "max_prompt_size": 0,
+            "model_type": "text"
         }
 
         self.model_manager.llmFactory.create.assert_called_once_with(  # type: ignore
@@ -198,7 +201,7 @@ class TestModelManagerLoadModel:
         assert params["llm_path"] == "/custom/llm/path"
         assert params["tokenizer_path"] == "/custom/tokenizer/path"
         assert params["max_prompt_size"] == 8888
-        assert len(params) == 6
+        assert len(params) == 7
 
     def test_load_model_background_tasks_none_explicitly(self):
         """Test model loading with explicitly None background tasks"""

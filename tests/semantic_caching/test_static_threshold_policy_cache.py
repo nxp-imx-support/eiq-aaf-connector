@@ -11,7 +11,6 @@
 
 from unittest.mock import Mock
 
-
 from src.eiq_aaf_connector.semantic_caching.cache_policy.static_threshold_cache_policy import (
     StaticThresholdCachePolicy,
 )

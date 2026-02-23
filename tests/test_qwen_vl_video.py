@@ -22,9 +22,10 @@ from src.eiq_aaf_connector.main import app
 from src.eiq_aaf_connector.models.models import LlmConfig
 
 from .common.test_setup import (
-    TEST_QWEN_VL_MODEL_NAME,
-    TEST_QWEN_VL_MODEL_TYPE,
-    SUPPORTS_IMAGE,
+    QWEN_VL_VIDEO_SUPPORTS_IMAGE,
+    QWEN_VL_VIDEO_SUPPORTS_VIDEO,
+    TEST_QWEN_VL_VIDEO_MODEL_NAME,
+    TEST_QWEN_VL_VIDEO_MODEL_TYPE,
 )
 
 client = TestClient(app)
@@ -140,19 +141,19 @@ def load_qwen_vl_model(check_assets):
     response = client.post(
         "/v1/models",
         json=LlmConfig(
-            name=TEST_QWEN_VL_MODEL_NAME,
-            type=TEST_QWEN_VL_MODEL_TYPE,
+            name=TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            type=TEST_QWEN_VL_VIDEO_MODEL_TYPE,
             tool_calling="none",
         ).model_dump(),
     )
 
     assert response.status_code in [status.HTTP_202_ACCEPTED, status.HTTP_201_CREATED]
-    wait_model_load(TEST_QWEN_VL_MODEL_NAME)
+    wait_model_load(TEST_QWEN_VL_VIDEO_MODEL_NAME)
 
     yield
 
     # Cleanup: unload model after all tests
-    unload_model(TEST_QWEN_VL_MODEL_NAME)
+    unload_model(TEST_QWEN_VL_VIDEO_MODEL_NAME)
 
 
 @pytest.fixture
@@ -169,30 +170,30 @@ def slow_down_tests():
 
 def test_qwen_vl_model_loading(check_assets):
     """Test that QwenVL model can be loaded successfully."""
-    unload_model(TEST_QWEN_VL_MODEL_NAME)
+    unload_model(TEST_QWEN_VL_VIDEO_MODEL_NAME)
 
     response = client.post(
         "/v1/models",
-        json=LlmConfig(name=TEST_QWEN_VL_MODEL_NAME, type=TEST_QWEN_VL_MODEL_TYPE).model_dump(),
+        json=LlmConfig(name=TEST_QWEN_VL_VIDEO_MODEL_NAME, type=TEST_QWEN_VL_VIDEO_MODEL_TYPE).model_dump(),
     )
 
     assert response.status_code == status.HTTP_202_ACCEPTED
     assert response.json()["detail"] == "Loading in progress."
 
-    wait_model_load(TEST_QWEN_VL_MODEL_NAME)
+    wait_model_load(TEST_QWEN_VL_VIDEO_MODEL_NAME)
 
     # Verify model is ready
-    response = client.get(f"/v1/models/{TEST_QWEN_VL_MODEL_NAME}")
+    response = client.get(f"/v1/models/{TEST_QWEN_VL_VIDEO_MODEL_NAME}")
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["data"]["ready"] == True
 
 
 def test_qwen_vl_model_info(load_qwen_vl_model):
     """Test retrieving model information."""
-    response = client.get(f"/v1/models/{TEST_QWEN_VL_MODEL_NAME}")
+    response = client.get(f"/v1/models/{TEST_QWEN_VL_VIDEO_MODEL_NAME}")
 
     assert response.status_code == status.HTTP_200_OK
-    assert response.json()["data"]["id"] == TEST_QWEN_VL_MODEL_NAME
+    assert response.json()["data"]["id"] == TEST_QWEN_VL_VIDEO_MODEL_NAME
     assert response.json()["data"]["ready"] == True
 
 
@@ -206,7 +207,7 @@ def test_single_message_video_file_path(load_qwen_vl_model, slow_down_tests):
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [
                 {
                     "role": "user",
@@ -241,7 +242,7 @@ def test_single_message_video_data_uri(load_qwen_vl_model, slow_down_tests):
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [
                 {
                     "role": "user",
@@ -268,7 +269,7 @@ def test_single_message_long_video(load_qwen_vl_model, slow_down_tests):
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [
                 {
                     "role": "user",
@@ -303,7 +304,7 @@ def test_multi_message_conversation_video_in_last(load_qwen_vl_model, slow_down_
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [
                 {
                     "role": "system",
@@ -342,7 +343,7 @@ def test_multi_message_video_in_previous_message_file(load_qwen_vl_model, slow_d
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [
                 {
                     "role": "user",
@@ -376,7 +377,7 @@ def test_multi_message_video_in_previous_message_data_uri(load_qwen_vl_model, sl
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [
                 {
                     "role": "user",
@@ -407,7 +408,7 @@ def test_multiple_videos_uses_last_one(load_qwen_vl_model, slow_down_tests):
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [
                 {
                     "role": "user",
@@ -461,7 +462,7 @@ def test_streaming_single_video(load_qwen_vl_model, slow_down_tests):
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [
                 {
                     "role": "user",
@@ -489,7 +490,7 @@ def test_streaming_single_video(load_qwen_vl_model, slow_down_tests):
     # Verify chunk structure
     first_chunk = chunks[0]
     assert first_chunk["object"] == "chat.completion.chunk"
-    assert first_chunk["model"] == TEST_QWEN_VL_MODEL_NAME
+    assert first_chunk["model"] == TEST_QWEN_VL_VIDEO_MODEL_NAME
     assert "role" in first_chunk["choices"][0]["delta"]
 
     # Verify final chunk
@@ -507,7 +508,7 @@ def test_streaming_multi_message_video(load_qwen_vl_model, slow_down_tests):
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [
                 {"role": "system", "content": "You are a concise video analyzer."},
                 {
@@ -540,7 +541,7 @@ def test_streaming_vs_non_streaming_consistency(load_qwen_vl_model, slow_down_te
     params_response = client.post(
         "/params/",
         json={
-            "model_name": TEST_QWEN_VL_MODEL_NAME,
+            "model_name": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "post_processing_strategy": "greedy",
         },
     )
@@ -559,7 +560,7 @@ def test_streaming_vs_non_streaming_consistency(load_qwen_vl_model, slow_down_te
     # Non-streaming response
     non_stream_response = client.post(
         "/v1/chat/completions/",
-        json={"model": TEST_QWEN_VL_MODEL_NAME, "messages": messages},
+        json={"model": TEST_QWEN_VL_VIDEO_MODEL_NAME, "messages": messages},
     )
     assert non_stream_response.status_code == status.HTTP_200_OK
     non_stream_content = non_stream_response.json()["choices"][0]["message"]["content"]
@@ -567,7 +568,7 @@ def test_streaming_vs_non_streaming_consistency(load_qwen_vl_model, slow_down_te
     # Streaming response
     stream_response = client.post(
         "/v1/chat/completions/",
-        json={"model": TEST_QWEN_VL_MODEL_NAME, "messages": messages, "stream": True},
+        json={"model": TEST_QWEN_VL_VIDEO_MODEL_NAME, "messages": messages, "stream": True},
     )
     assert stream_response.status_code == status.HTTP_200_OK
     chunks = parse_sse_response(stream_response.text)
@@ -588,7 +589,7 @@ def test_request_without_video(load_qwen_vl_model, slow_down_tests):
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [{"role": "user", "content": "Hello, how are you?"}],
         },
     )
@@ -605,7 +606,7 @@ def test_request_with_text_only_content_parts(load_qwen_vl_model, slow_down_test
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [
                 {
                     "role": "user",
@@ -631,7 +632,7 @@ def test_request_with_image_and_video(load_qwen_vl_model, slow_down_tests):
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [
                 {
                     "role": "user",
@@ -648,7 +649,7 @@ def test_request_with_image_and_video(load_qwen_vl_model, slow_down_tests):
         },
     )
 
-    if SUPPORTS_IMAGE:
+    if QWEN_VL_VIDEO_SUPPORTS_IMAGE and QWEN_VL_VIDEO_SUPPORTS_VIDEO:
         assert response.status_code == status.HTTP_200_OK
         content = response.json()["choices"][0]["message"]["content"]
         assert len(content) > 0
@@ -663,7 +664,7 @@ def test_request_with_invalid_video_path(load_qwen_vl_model, slow_down_tests):
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [
                 {
                     "role": "user",
@@ -687,7 +688,7 @@ def test_request_with_invalid_data_uri(load_qwen_vl_model, slow_down_tests):
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MODEL_NAME,
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "messages": [
                 {
                     "role": "user",
@@ -712,7 +713,7 @@ def test_update_temperature(load_qwen_vl_model, slow_down_tests):
     """Test updating temperature parameter."""
     response = client.post(
         "/params/",
-        json={"model_name": TEST_QWEN_VL_MODEL_NAME, "params": {"temperature": 0.7}},
+        json={"model_name": TEST_QWEN_VL_VIDEO_MODEL_NAME, "params": {"temperature": 0.7}},
     )
     assert response.status_code == status.HTTP_200_OK
 
@@ -722,7 +723,7 @@ def test_update_sampling_params(load_qwen_vl_model, slow_down_tests):
     response = client.post(
         "/params/",
         json={
-            "model_name": TEST_QWEN_VL_MODEL_NAME,
+            "model_name": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "params": {"temperature": 0.8, "top_k": 50, "top_p": 0.95},
         },
     )
@@ -734,7 +735,7 @@ def test_update_post_processing_strategy_greedy(load_qwen_vl_model, slow_down_te
     response = client.post(
         "/params/",
         json={
-            "model_name": TEST_QWEN_VL_MODEL_NAME,
+            "model_name": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "post_processing_strategy": "greedy",
         },
     )
@@ -746,7 +747,7 @@ def test_update_post_processing_strategy_sampling(load_qwen_vl_model, slow_down_
     response = client.post(
         "/params/",
         json={
-            "model_name": TEST_QWEN_VL_MODEL_NAME,
+            "model_name": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "post_processing_strategy": "sampling",
         },
     )
@@ -759,7 +760,7 @@ def test_greedy_strategy_consistent_output(load_qwen_vl_model, slow_down_tests):
     client.post(
         "/params/",
         json={
-            "model_name": TEST_QWEN_VL_MODEL_NAME,
+            "model_name": TEST_QWEN_VL_VIDEO_MODEL_NAME,
             "post_processing_strategy": "greedy",
         },
     )
@@ -777,14 +778,14 @@ def test_greedy_strategy_consistent_output(load_qwen_vl_model, slow_down_tests):
     # First request
     response1 = client.post(
         "/v1/chat/completions/",
-        json={"model": TEST_QWEN_VL_MODEL_NAME, "messages": messages},
+        json={"model": TEST_QWEN_VL_VIDEO_MODEL_NAME, "messages": messages},
     )
     assert response1.status_code == status.HTTP_200_OK
 
     # Second request
     response2 = client.post(
         "/v1/chat/completions/",
-        json={"model": TEST_QWEN_VL_MODEL_NAME, "messages": messages},
+        json={"model": TEST_QWEN_VL_VIDEO_MODEL_NAME, "messages": messages},
     )
     assert response2.status_code == status.HTTP_200_OK
 
@@ -831,7 +832,7 @@ def test_semantic_cache_not_supported_for_vlm(load_qwen_vl_model, slow_down_test
 
     response1 = client.post(
         "/v1/chat/completions/",
-        json={"model": TEST_QWEN_VL_MODEL_NAME, "messages": messages},
+        json={"model": TEST_QWEN_VL_VIDEO_MODEL_NAME, "messages": messages},
     )
 
     assert response1.status_code == status.HTTP_200_OK
@@ -848,7 +849,7 @@ def test_semantic_cache_not_supported_for_vlm(load_qwen_vl_model, slow_down_test
     # Make second identical request
     response2 = client.post(
         "/v1/chat/completions/",
-        json={"model": TEST_QWEN_VL_MODEL_NAME, "messages": messages},
+        json={"model": TEST_QWEN_VL_VIDEO_MODEL_NAME, "messages": messages},
     )
 
     assert response2.status_code == status.HTTP_200_OK

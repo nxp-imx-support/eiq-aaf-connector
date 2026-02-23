@@ -18,10 +18,10 @@ from fastapi import HTTPException
 
 from ..config.LoggerConfig import get_logger
 from ..models.models import (
-    ChatRequest,
     ChatMessage,
-    ChatMessageToolCall,
     ChatMessageFunction,
+    ChatMessageToolCall,
+    ChatRequest,
 )
 
 logger = get_logger(__name__)

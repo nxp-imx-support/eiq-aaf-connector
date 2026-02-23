@@ -19,7 +19,7 @@ The ARA Runtime SDK must be installed on the board.
 1. Install the deb package
 2. Activate the virtual environment
 ```bash
-source /usr/share/llm/.connector-venv/bin/activate
+source /usr/share/eiq/aaf_connector/venv/bin/activate
 ```
 3. Run the connector:
 ```bash
@@ -33,7 +33,7 @@ connector --host 0.0.0.0
 ### II. Configuration
 The server uses a JSON configuration file, server_config.json, to define running parameters and models to load.
 The description of the main configuration parameters is as follows:
-The default path of the file is `/usr/share/eiq/aaf_connector/server_config.json`.
+The default path of the file is `./config/server_config.json`.
 
 | Parameter | Type | Required | Default | Description | Example |
 |-----------|------|----------|---------|-------------|---------|
@@ -57,7 +57,7 @@ The model configuration parameters are as follows:
 | `description` | string | Yes | - | Human-readable model description | Any non-empty string | `"Qwen2.5 7B instance"` |
 | `llm_path` | string | No | `""` | path to the llm config file. If missing, the template in model_config_path will be used. | `"valid_path"`, `""` | `"/usr/share/llm/qwen2_5-7b/config.json"` |
 | `tokenizer_path` | string | No | `""` | path to the tokenizer files. If missing, the template in model_tokenizer_path will be used. | `"valid path"`, `""` | `"/usr/share/llm/qwen2_5-7b/tokenizer"` |
-| `type` | string | No | `"text"` | Model functionality type | `"text"`, `"qwen_vl"` | `"text"` |
+| `type` | string | No | `"text"` | Model functionality type | `"text"`, `"qwen_vl_image"`, `"qwen_vl_video"` | `"text"` |
 | `tool_calling` | string | No | "no" | Tool calling support level | `"native"`, `"non-native"`, `"no"` | `"native"` |
 | `max_prompt_size` | integer | No | `2047` | Maximum input prompt size in tokens | 1 - 1,000,000 | `2047` |
 | `enabled` | boolean | No | `false` | Whether model will be loaded on startup | `true`, `false` | `true` |
@@ -108,8 +108,22 @@ Notes:
 ### III. Sending requests
 
 1. After server init, run the following command to check that the server is working:
+
+Qwen.5 7B template
 ```bash
 curl -H 'Content-Type: application/json' -d '{ "model":"qwen2_5-7b","messages":[{"role":"user", "content":"Who are you?"}]}' -X POST 0.0.0.0:8000/v1/chat/completions
+```
+```bash
+Qwen2.5 3B Image template
+curl -H 'Content-Type: application/json' -d '{"model":"qwen2.5-image-3B","messages":[{"role":"user","content":[{"type":"text","text":"Describe the image"},{"type":"image_url","image_url":{"url":"/root/test_image.jpg"}}]}]}' -X POST 0.0.0.0:8621/v1/chat/completions
+```
+Llama2 7b specd template
+```bash
+curl -H 'Content-Type: application/json' -d '{ "model":"llama2-7b-specd","messages":[{"role":"user", "content":"Who are you?"}]}' -X POST 0.0.0.0:8621/v1/chat/completions
+```
+Llama3.2 3b instruct template
+```bash
+curl -H 'Content-Type: application/json' -d '{ "model":"llama-3.2-3b-instruct","messages":[{"role":"user", "content":"Who are you?"}]}' -X POST 0.0.0.0:8621/v1/chat/completions
 ```
 
 2. You can navigate to the UI documentation at http://0.0.0.0:8000/docs to interact with the API endpoints and test different requests using an OpenAPI interface.

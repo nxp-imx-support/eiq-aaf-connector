@@ -94,7 +94,7 @@ class HfLlm(Llm):
             conversation=[msg.model_dump() for msg in request.messages],
             tokenize=False,
             add_generation_prompt=True,
-            tools=[tool.model_dump() for tool in request.tools] if request.tools else None,
+            tools=[tool.model_dump() for tool in request.tools] if request.tools else []
         )
 
         # Print full prompt with template applied for debugging

@@ -13,20 +13,27 @@ import os
 
 from src.eiq_aaf_connector.models.models import (
     ChatMessage,
-    Tool,
     Function,
+    Tool,
 )
 
 TEST_CONFIG_FILE = "config/server_config.json"
 
 TEST_MODEL_NAME = os.getenv("TEST_MODEL_NAME", "qwen2_5-7b")
-TEST_QWEN_VL_MODEL_NAME = os.getenv("TEST_QWEN_VL_MODEL_NAME", "qwen2_5-vl-3b-video")
+TEST_QWEN_VL_VIDEO_MODEL_NAME = os.getenv("TEST_QWEN_VL_VIDEO_MODEL_NAME", "qwen2_5-vl-3b-video")
+TEST_QWEN_VL_IMAGE_MODEL_NAME = os.getenv("TEST_QWEN_VL_IMAGE_MODEL_NAME", "qwen2.5-image-3B")
 
 TEST_TOOL_CALLING_MODES = ["non-native", "native"]
 TEST_MODEL_TYPE = "text"
-TEST_QWEN_VL_MODEL_TYPE = "qwen_vl"
-SUPPORTS_VIDEO = True
-SUPPORTS_IMAGE = False
+
+TEST_QWEN_VL_VIDEO_MODEL_TYPE = "qwen_vl_video"
+QWEN_VL_VIDEO_SUPPORTS_VIDEO = True
+QWEN_VL_VIDEO_SUPPORTS_IMAGE = False
+
+TEST_QWEN_VL_IMAGE_MODEL_TYPE = "qwen_vl_image"
+QWEN_VL_IMAGE_SUPPORTS_VIDEO = False
+QWEN_VL_IMAGE_SUPPORTS_IMAGE = True
+
 
 TEST_TOKENIZER_PATH = f"/usr/share/llm/{TEST_MODEL_NAME}/tokenizer"
 
@@ -86,5 +93,5 @@ def print_test_config():
     """Print current test configuration (useful for debugging in CI)"""
     print(f"Test Configuration:")
     print(f"  TEST_MODEL_NAME: {TEST_MODEL_NAME}")
-    print(f"  TEST_QWEN_VL_MODEL_NAME: {TEST_QWEN_VL_MODEL_NAME}")
+    print(f"  TEST_QWEN_VL_VIDEO_MODEL_NAME: {TEST_QWEN_VL_VIDEO_MODEL_NAME}")
     print(f"  TEST_TOKENIZER_PATH: {TEST_TOKENIZER_PATH}")

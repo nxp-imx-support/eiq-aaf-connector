@@ -303,7 +303,7 @@ requires-dist = [
     { name = "jinja2", specifier = "==3.1.6" },
     { name = "librosa", specifier = ">=0.11.0" },
     { name = "opencv-python", specifier = ">=4.12.0.88" },
-    { name = "optimum-ara", path = "../../../usr/share/python-wheels/optimum_ara-2.0.0.1-py3-none-any.whl" },
+    { name = "optimum-ara", path = "/usr/share/python-wheels/optimum_ara-2.0.0.2-py3-none-any.whl" },
     { name = "outlines-core", specifier = ">=0.2.13" },
     { name = "pillow", specifier = "==11.0.0" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=9.0" },
@@ -816,8 +816,8 @@ wheels = [
 
 [[package]]
 name = "optimum-ara"
-version = "2.0.0.1"
-source = { path = "../../../usr/share/python-wheels/optimum_ara-2.0.0.1-py3-none-any.whl" }
+version = "2.0.0.2"
+source = { path = "/usr/share/python-wheels/optimum_ara-2.0.0.2-py3-none-any.whl" }
 dependencies = [
     { name = "av" },
     { name = "librosa" },
@@ -832,7 +832,7 @@ dependencies = [
     { name = "transformers" },
 ]
 wheels = [
-    { filename = "optimum_ara-2.0.0.1-py3-none-any.whl", hash = "sha256:5898285b6917adc06b68d66f67775e3aac147d5234a7867c71c4b728a4d65249" },
+    { filename = "optimum_ara-2.0.0.2-py3-none-any.whl", hash = "sha256:66bf4007a6f6ec17f15475a7fcb9c7f1f1d98532f0d6d030a749faea7088173b" },
 ]
 
 [package.metadata]

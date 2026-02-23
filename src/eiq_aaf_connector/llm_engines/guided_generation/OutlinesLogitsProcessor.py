@@ -14,10 +14,9 @@ from typing import Optional
 
 import numpy as np
 import torch
+from optimum.ara import CustomLogitsProcessor
 from outlines_core import Guide, Index, Vocabulary
 from outlines_core.json_schema import build_regex_from_schema
-
-from optimum.ara import CustomLogitsProcessor
 
 from ...config.LoggerConfig import get_logger
 

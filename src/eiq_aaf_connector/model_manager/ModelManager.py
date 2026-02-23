@@ -68,9 +68,7 @@ class ModelManager:
         except KeyError:
             return MMOpStatus.MODEL_NOT_FOUND
 
-    def __load_model(
-        self, model_config: LlmConfig, background_tasks: BackgroundTasks | None = None
-    ):
+    def __load_model(self, model_config: LlmConfig, background_tasks: BackgroundTasks | None = None):
         params = {
             "model_name": model_config.name,
             "model_description": model_config.description,
@@ -78,8 +76,10 @@ class ModelManager:
             "tool_calling": model_config.tool_calling,
             "llm_path": model_config.llm_path,
             "tokenizer_path": model_config.tokenizer_path,
+            # The intention of this is to let the model class know what type is the model to load (for Qwen VL class to Image or Video)
+            "model_type": model_config.type
         }
-
+        logger.info(f"Loading Model as {model_config}")
         llm = self.llmFactory.create(model_config.type, params)
         if llm:
             self.models[model_config.name] = llm

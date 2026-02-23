@@ -19,27 +19,26 @@ from enum import Enum
 from typing import Any, Generator, Optional
 
 from fastapi import HTTPException, status
+from optimum.ara import AraGenerationConfig, AraModelForCausalLM
 from torch import Tensor as TorchTensor
 from transformers.generation.streamers import TextIteratorStreamer
 from transformers.models.auto.tokenization_auto import AutoTokenizer
 
-from optimum.ara import AraGenerationConfig, AraModelForCausalLM
-
 from ..config.ConfigManager import config_manager
 from ..config.LoggerConfig import get_logger
 from ..models.models import (
-    LLMParams,
-    ChatRequest,
     ChatMessage,
-    ChatResponse,
-    Usage,
-    CompletionsChunk,
-    Choice,
-    ChunkDelta,
     ChatMessageFunction,
     ChatMessageToolCall,
+    ChatRequest,
+    ChatResponse,
+    Choice,
     ChunkChoice,
+    ChunkDelta,
+    CompletionsChunk,
+    LLMParams,
     LLMParamsRequest,
+    Usage,
 )
 from .guided_generation import ToolsLogitsProcessor
 from .ToolParsers import NativeToolParser, ToolParserFactory
@@ -48,15 +47,15 @@ logger = get_logger(__name__)
 
 
 class Llm(ABC):
-    def __init__(
-        self,
-        model_name: str,
-        model_description: str,
-        max_prompt_size: int,
-        tool_calling: str = "no",
-        llm_path: str = "",
-        tokenizer_path: str = "",
-    ):
+
+    def __init__(self,
+                 model_name: str,
+                 model_description: str,
+                 max_prompt_size: int,
+                 tool_calling: str = "no",
+                 llm_path: str = "",
+                 tokenizer_path: str = "",
+                 model_type: str = ""):
 
         server_config = config_manager.get_server_config()
         if llm_path == "":
@@ -77,7 +76,11 @@ class Llm(ABC):
         self.model: Optional[AraModelForCausalLM] = None
         self.generation_config = AraGenerationConfig.from_pretrained(self.model_path)
         self.custom_logits_processor = None
+        self.model_type = model_type
         self.supports_semantic_cache = False
+
+        #For QwenVL image or video temp files tracking
+        self.temp_files = []
 
     def set_tool_parser(self, tool_calling: str):
         tool_parser_factory = ToolParserFactory()
