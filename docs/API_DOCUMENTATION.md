@@ -355,11 +355,9 @@ Update runtime parameters for a loaded model.
 | `top_p` | float | - | 0.0-1.0 | Nucleus sampling parameter |
 | `top_k` | integer | - | ≥0 | Top-k sampling parameter |
 | `generate_max_tokens` | integer | 512 | ≥1 | Maximum number of tokens to generate |
-| `n_ctx` | integer | 2048 | - | Context window size |
 | `seed` | integer | 42 | - | Random seed for reproducible generation |
 | `repeat_penalty` | float | 1.12 | ≥0.0 | Penalty for repeating tokens |
 | `repeat_last_n` | integer | 32 | - | Number of last tokens to consider for repeat penalty |
-| `n_vocab` | integer | 152064 | - | Vocabulary size |
 | `ngram_penalty` | integer | 10 | - | N-gram penalty |
 | `target_token_post_mcp` | integer | 1 | 0-1 | Target token post MCP |
 | `target_token_pre_mcp` | integer | 1 | 0-1 | Target token pre MCP |

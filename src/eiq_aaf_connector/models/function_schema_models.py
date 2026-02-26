@@ -12,7 +12,7 @@
 import json
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from .models import Tool
 
@@ -30,8 +30,9 @@ class PropertySchema(BaseModel):
     description: Optional[str] = None
     title: Optional[str] = None
 
-    class Config:
-        extra = "allow"  # Allow additional JSON Schema keywords
+    model_config = ConfigDict(
+        extra="allow", # Allow additional JSON Schema keywords
+        )
 
 
 class ArgumentsSchema(BaseModel):

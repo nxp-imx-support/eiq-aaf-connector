@@ -3,7 +3,7 @@ info:
   title: Kinara OpenAI-Compatible Server
   description: OpenAI-compatible server for LLMs running on Kinara NPU
   version: 1.0.0
-  
+
 servers:
   - url: http://localhost:8000
 
@@ -26,7 +26,7 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/ModelInfo'
-    
+
     post:
       summary: Add a new model
       operationId: addModel
@@ -57,7 +57,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
-  
+
   /v1/models/{model_name}:
     get:
       summary: Get model details
@@ -87,7 +87,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
-    
+
     delete:
       summary: Remove a model
       operationId: removeModel
@@ -115,7 +115,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
-  
+
   /v1/chat/completions:
     post:
       summary: Generate chat completions
@@ -153,7 +153,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
-  
+
   /metrics/:
     get:
       summary: Get model performance metrics
@@ -182,7 +182,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
-  
+
   /params:
     post:
       summary: Update model parameters
@@ -274,7 +274,7 @@ paths:
       summary: Load cache from JSON file
       description: |
         Loads cache from a JSON file, replacing current cache contents.
-        
+
         **WARNING**: This will flush the current cache state. The file must be
         compatible with the current cache configuration:
         - Same similarity metric
@@ -390,7 +390,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SemanticCacheConfig'
-    
+
     post:
       summary: Update cache configuration
       operationId: updateCacheConfig
@@ -518,7 +518,7 @@ paths:
         - Semantic Cache
       description: |
         Retrieve a specific cache entry by its permanent ID.
-        
+
         **Note:** Entry IDs are permanent and do not change when other entries are deleted.
       parameters:
         - name: entry_id
@@ -590,7 +590,7 @@ paths:
                 $ref: '#/components/schemas/HTTPErrorResponse'
               example:
                 detail: "Cache entry with ID 42 not found"
-    
+
     delete:
       summary: Delete a specific cache entry by ID
       operationId: deleteCacheEntry
@@ -647,7 +647,7 @@ components:
         ready:
           type: boolean
           description: Whether the model is ready for inference
-    
+
     LlmConfig:
       type: object
       required:
@@ -666,7 +666,7 @@ components:
         config:
           type: object
           description: Model-specific configuration
-    
+
     ChatRequest:
       type: object
       required:
@@ -685,7 +685,7 @@ components:
           items:
             $ref: '#/components/schemas/Tool'
           description: Available tools for function calling
-    
+
     ChatMessage:
       type: object
       required:
@@ -699,7 +699,7 @@ components:
         content:
           type: string
           description: Content of the message
-    
+
     Tool:
       type: object
       required:
@@ -712,7 +712,7 @@ components:
           description: Type of tool (currently only function supported)
         function:
           $ref: '#/components/schemas/Function'
-    
+
     Function:
       type: object
       required:
@@ -729,7 +729,7 @@ components:
         parameters:
           type: object
           description: JSON Schema object describing the function parameters
-    
+
     ChatResponse:
       type: object
       required:
@@ -743,7 +743,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Choice'
-    
+
     Choice:
       type: object
       required:
@@ -751,7 +751,7 @@ components:
       properties:
         message:
           $ref: '#/components/schemas/ResponseMessage'
-    
+
     ResponseMessage:
       type: object
       required:
@@ -769,7 +769,7 @@ components:
           items:
             $ref: '#/components/schemas/ToolCall'
           description: Function calls made by the model
-    
+
     ToolCall:
       type: object
       properties:
@@ -782,7 +782,7 @@ components:
             arguments:
               type: object
               description: Arguments to pass to the function
-    
+
     ModelMetrics:
       type: object
       properties:
@@ -810,7 +810,7 @@ components:
         generated_token_num:
           type: integer
           description: Number of generated tokens
-    
+
     LLMParamsRequest:
       type: object
       required:
@@ -846,10 +846,6 @@ components:
               minimum: 1
               default: 512
               description: Maximum number of tokens to generate
-            n_ctx:
-              type: integer
-              default: 2048
-              description: Context window size
             seed:
               type: integer
               default: 42
@@ -863,10 +859,6 @@ components:
               type: integer
               default: 32
               description: Number of last tokens to consider for repeat penalty
-            n_vocab:
-              type: integer
-              default: 152064
-              description: Vocabulary size
             ngram_penalty:
               type: integer
               default: 10
@@ -907,7 +899,7 @@ components:
               type: number
               default: 100.0
               description: Suppression penalty
-    
+
     DetailResponse:
       type: object
       required:
@@ -916,7 +908,7 @@ components:
         detail:
           type: string
           description: Status message
-    
+
     HTTPErrorResponse:
       type: object
       required:
@@ -925,7 +917,7 @@ components:
         detail:
           type: string
           description: Error message
-    
+
     HTTPValidationError:
       type: object
       properties:

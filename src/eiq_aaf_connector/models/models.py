@@ -14,6 +14,11 @@ from typing import Any, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ..config.LoggerConfig import get_logger
+from ..models.llm_params import LLMParams, PostprocessingMode
+
+logger = get_logger(__name__)
+
 
 class ModelInfo(BaseModel):
     id: str
@@ -92,6 +97,40 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage]
     tools: Optional[list[Tool]] = None
     stream: Optional[bool] = False
+
+    llm_params: LLMParams | None = None
+
+    post_processing_strategy: PostprocessingMode | None = Field(
+        default=None,
+        description="Preset for temperature, top_k and top_p"
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def nest_flat_llm_params_into_model(cls, data: Any) -> dict:
+        """Extract LLMParams fields from flat dict and nests them under 'llm_params' key.
+
+        This allows receiving the LLM parameters via an OpenAI-API-compliant (i.e. flat) interface
+        and then neatly encapsulate them inside LLMParams to satisfy application logic requirements.
+        """
+        if isinstance(data, dict):
+            llm_params_dict = {
+                field_name: data.pop(field_name)
+                for field_name in LLMParams.model_fields
+                if field_name in data
+            }
+            if llm_params_dict:
+                data["llm_params"] = llm_params_dict
+
+        return data
+
+    @model_validator(mode="after")
+    def validate_model(self):
+        if self.post_processing_strategy is not None and self.llm_params is not None:
+            raise ValueError(
+                "Only one of 'post_processing_strategy' or 'llm_params' can be provided, not both"
+            )
+        return self
 
     @field_validator("messages", mode="after")
     @classmethod
@@ -223,55 +262,7 @@ class ServerConfig(BaseModel):
         default_factory=lambda: SemanticCacheConfig(enabled=False),
         description="Semantic cache configuration",
     )
-
-
-class LLMParams(BaseModel):
-    model_config = ConfigDict(validate_assignment=True)
-
-    generate_max_tokens: int = 512
-    n_ctx: int = 2048
-    seed: int = 42
-    temperature: float = Field(ge=0.0, le=2.0)
-    top_k: int = Field(ge=0)
-    top_p: float = Field(ge=0.0, le=1.0)
-    repeat_penalty: float = 1.12
-    repeat_last_n: int = 32
-    n_vocab: int = 152064
-    ngram_penalty: int = 10
-    target_token_post_mcp: int = Field(default=1, ge=0, le=1)
-    target_token_pre_mcp: int = Field(default=1, ge=0, le=1)
-    target_prompt_post_mcp: int = Field(default=1, ge=0, le=1)
-    target_prompt_pre_mcp: int = Field(default=1, ge=0, le=1)
-    is_model_specd: int = 0
-    frequency_penalty: float = 1.12
-    suppress_penalty: float = 100.0
-
-    def update(self, **new_data):
-        for key, value in new_data.items():
-            setattr(self, key, value)
-
-    @model_validator(mode="after")
-    def validate_model(self):
-        if self.top_k is not None and self.top_k > self.n_vocab:
-            raise ValueError("Top_k must be smaller than vocab_size")
-        return self
-
-
-class LLMParamsRequest(BaseModel):
-    """
-    Represents a request for LLM parameters modification.
-    """
-
-    model_name: str
-    post_processing_strategy: Optional[str] = None
-    params: Optional[dict[str, int | float | str]] = None
-
-    @model_validator(mode="after")
-    def validate_model(self):
-        if self.post_processing_strategy is not None and self.params is not None:
-            raise ValueError(
-                "Only one of 'post_processing_strategy' or 'params' can be provided, not both"
-            )
-        if self.post_processing_strategy is None and self.params is None:
-            raise ValueError("Either 'post_processing_strategy' or 'params' must be provided")
-        return self
+    default_llm_params: LLMParams = Field(
+        default=LLMParams(),
+        description="Default parameters for LLM inference (model-agnostic)",
+    )

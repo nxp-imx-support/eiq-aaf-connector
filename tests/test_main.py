@@ -21,6 +21,7 @@ from src.eiq_aaf_connector.models.models import LlmConfig
 
 from .common.test_setup import TEST_MODEL_NAME, TEST_MODEL_TYPE, TEST_TOOL_CALLING_MODES
 
+
 @pytest.fixture(scope="module")
 def client():
     """Create a TestClient with lifespan context"""
@@ -112,7 +113,6 @@ def unload_model(client):
         response = client.delete(f"/v1/models/{TEST_MODEL_NAME}")
 
 
-@pytest.mark.skip()
 @pytest.mark.parametrize("run_number", [1, 2])
 def test_load_unload_model_twice(client, run_number):
     if run_number == 1:
@@ -138,7 +138,7 @@ def test_load_unload_model_twice(client, run_number):
 
 def test_completion(client, load_model):
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": "Who are you?"}],
@@ -153,7 +153,7 @@ def test_completion(client, load_model):
 
 def test_completion_invalid_model(client):
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": "invalid_model",
             "messages": [{"role": "user", "content": "Who are you?"}],
@@ -164,7 +164,7 @@ def test_completion_invalid_model(client):
 
 def test_completion_system_prompt(client, load_model):
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [
@@ -184,7 +184,7 @@ def test_completion_system_prompt(client, load_model):
 @pytest.mark.parametrize("load_model", ["non-native"], indirect=True)
 def test_completion_tool_calling_forced(client, load_model):
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [
@@ -208,7 +208,7 @@ def test_completion_tool_calling_forced(client, load_model):
 @pytest.mark.parametrize("load_model", TEST_TOOL_CALLING_MODES, indirect=True)
 def test_completion_tool_calling(client, load_model):
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [
@@ -255,7 +255,7 @@ def test_completion_tool_calling(client, load_model):
 
 def test_simple_math_request(client):
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [
@@ -274,7 +274,7 @@ def test_simple_math_request(client):
 
 def test_completion_invalid_content_type(client):
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         headers={"Content-Type": "text/plain"},
         content="invalid_data",
     )
@@ -283,7 +283,7 @@ def test_completion_invalid_content_type(client):
 
 def test_completion_invalid_json_syntax(client):
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         headers={"Content-Type": "application/json"},
         content="invalid_json",
     )
@@ -292,7 +292,7 @@ def test_completion_invalid_json_syntax(client):
 
 def test_completion_invalid_json_format(client):
     response = client.post(
-        "/v1/chat/completions/", json={"this": "is", "not the": "expected format"}
+        "/v1/chat/completions", json={"this": "is", "not the": "expected format"}
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
@@ -303,13 +303,270 @@ def test_completion_invalid_get(client):
 
 
 ###################################################################################################
+################################## COMPLETION WITH PARAMETERS #####################################
+###################################################################################################
+
+
+def test_completion_params_success(client, load_model):
+    response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": "Say hello."}],
+            "temperature": 0.12,
+            "generate_max_tokens": 1,
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    assert response.json()["choices"][0]["message"]["content"]
+
+    print(response.json()["choices"][0]["message"]["content"])
+
+
+def test_completion_params_ignore_unknown(client, load_model):
+    response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": "Say hello."}],
+            "foobar": 123,
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+
+def test_completion_params_invalid_value(client, load_model):
+    response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": "Say hello."}],
+            "temperature": -1.0,
+        },
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+
+def test_completion_params_missing_model_name(client):
+    response = client.post(
+        "/v1/chat/completions",
+        json={
+            "messages": [{"role": "user", "content": "Say hello."}],
+            "temperature": -0.8,
+        },
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+
+def test_completion_params_multiple_params(client, load_model):
+    response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": "Say hello."}],
+            "temperature": 0.9,
+            "generate_max_tokens": 200,
+            "top_p": 0.95,
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+
+def test_completion_params_empty_json(client):
+    response = client.post(
+        "/v1/chat/completions",
+        json={},
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+
+def test_completion_params_valid_post_processing_strategy(client, load_model):
+    response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": "Say hello."}],
+            "post_processing_strategy": "sampling",
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK
+
+
+def test_completion_params_invalid_post_processing_strategy(client, load_model):
+    response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": "Say hello."}],
+            "post_processing_strategy": "default",
+        },
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+
+def test_completion_params_invalid_combi_params_and_strategy(client, load_model):
+    response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": "Say hello."}],
+            "temperature": 0.7,
+            "post_processing_strategy": "sampling",
+        },
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+
+def test_completion_params_invalid_llm_temperature(client, load_model):
+    response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": "Say hello."}],
+            "temperature": -1,
+        },
+    )
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+
+def test_completion_params_greedy_consistent_output(client, load_model):
+    # Make two identical requests
+    prompt = "Write a short 30 word creative story about a robot."
+
+    response1 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+        },
+    )
+    assert response1.status_code == status.HTTP_200_OK
+
+    response2 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.1,
+            "top_k": 1,
+            "top_p": 1.0,
+        },
+    )
+    assert response2.status_code == status.HTTP_200_OK
+
+    # Outputs should be identical with greedy strategy
+    output1 = response1.json()["choices"][0]["message"]["content"]
+    output2 = response2.json()["choices"][0]["message"]["content"]
+    assert output1 == output2
+
+
+def test_completion_params_greedy_strategy_consistent_output(client, load_model):
+    # Make two identical requests
+    prompt = "Write a short 30 word creative story about a robot."
+
+    response1 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "post_processing_strategy": "greedy",
+        },
+    )
+    assert response1.status_code == status.HTTP_200_OK
+
+    response2 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "post_processing_strategy": "greedy",
+        },
+    )
+    assert response2.status_code == status.HTTP_200_OK
+
+    # Outputs should be identical with greedy strategy
+    output1 = response1.json()["choices"][0]["message"]["content"]
+    output2 = response2.json()["choices"][0]["message"]["content"]
+    assert output1 == output2
+
+
+@pytest.mark.flaky(reruns=3, reruns_delay=5)
+def test_completion_params_sampling_different_output(client, load_model):
+    # Make two identical requests
+    prompt = "Write a short 50 word paragraph about a random subject"
+
+    response1 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.1,
+            "top_k": 20,
+            "top_p": 0.5,
+        },
+    )
+    assert response1.status_code == status.HTTP_200_OK
+
+    response2 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 2.0,
+            "top_k": 20,
+            "top_p": 0.5,
+        },
+    )
+    assert response2.status_code == status.HTTP_200_OK
+
+    # Outputs should be different with sampling strategy
+    output1 = response1.json()["choices"][0]["message"]["content"]
+    output2 = response2.json()["choices"][0]["message"]["content"]
+    assert output1 != output2
+
+
+@pytest.mark.flaky(reruns=3, reruns_delay=5)
+def test_completion_params_sampling_strategy_different_output(client, load_model):
+    # Make two identical requests
+    prompt = "Write a short 50 word paragraph about a random subject"
+
+    response1 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "post_processing_strategy": "sampling",
+        },
+    )
+    assert response1.status_code == status.HTTP_200_OK
+
+    response2 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "post_processing_strategy": "sampling",
+        },
+    )
+    assert response2.status_code == status.HTTP_200_OK
+
+    # Outputs should be different with sampling strategy
+    output1 = response1.json()["choices"][0]["message"]["content"]
+    output2 = response2.json()["choices"][0]["message"]["content"]
+    assert output1 != output2
+
+###################################################################################################
 ###################################### METRICS ####################################################
 ###################################################################################################
 
 
 def test_metrics(client, load_model):
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": "Who are you?"}],
@@ -417,7 +674,7 @@ def test_update_model_params_empty_json(client):
 def test_update_model_params_with_post_processing_strategy(client, load_model):
     response = client.post(
         "/params/",
-        json={"model_name": TEST_MODEL_NAME, "post_processing_strategy": "default"},
+        json={"model_name": TEST_MODEL_NAME, "post_processing_strategy": "greedy"},
     )
     assert response.status_code == status.HTTP_200_OK
 
@@ -527,7 +784,7 @@ def test_system_prompt_too_large(client, max_prompt_size, slow_down_tests):
     large_system_prompt = "You are a helpful assistant. " * (max_prompt_size)
 
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [
@@ -555,7 +812,7 @@ def test_system_plus_current_message_too_large(client, max_prompt_size, slow_dow
     large_user_message = "Please help me with this very long question. " * (max_prompt_size // 5)
 
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [
@@ -617,7 +874,7 @@ def test_successful_message_truncation(client, max_prompt_size, slow_down_tests)
     messages.append({"role": "user", "content": "Who are you? Short answer"})
 
     response = client.post(
-        "/v1/chat/completions/", json={"model": TEST_MODEL_NAME, "messages": messages}
+        "/v1/chat/completions", json={"model": TEST_MODEL_NAME, "messages": messages}
     )
 
     # Should succeed because older messages can be truncated while preserving system prompt
@@ -652,7 +909,7 @@ def test_truncation_preserves_system_message(client, max_prompt_size, slow_down_
     messages.append({"role": "user", "content": "What is your purpose? Short answer."})
 
     response = client.post(
-        "/v1/chat/completions/", json={"model": TEST_MODEL_NAME, "messages": messages}
+        "/v1/chat/completions", json={"model": TEST_MODEL_NAME, "messages": messages}
     )
 
     # Should succeed and the response should follow the system prompt format
@@ -686,7 +943,7 @@ def test_stress_test_specific_prompt_length(client, load_model, prompt_length):
     )
     messages.append({"role": "user", "content": user_prompt})
     response = client.post(
-        "/v1/chat/completions/", json={"model": TEST_MODEL_NAME, "messages": messages}
+        "/v1/chat/completions", json={"model": TEST_MODEL_NAME, "messages": messages}
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -703,7 +960,7 @@ def test_stress_test_specific_prompt_length(client, load_model, prompt_length):
 def test_streaming_response_basic(client, load_model):
     """Test basic streaming functionality with a simple prompt."""
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": "Count from 1 to 5."}],
@@ -770,7 +1027,7 @@ def test_streaming_response_basic(client, load_model):
 def test_streaming_response_with_system_prompt(client, load_model):
     """Test streaming with system prompt to ensure proper message handling."""
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [
@@ -861,7 +1118,7 @@ def test_streaming_vs_non_streaming_consistency(client, load_model):
 
     # Get non-streaming response
     non_stream_response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": prompt}],
@@ -872,7 +1129,7 @@ def test_streaming_vs_non_streaming_consistency(client, load_model):
 
     # Get streaming response
     stream_response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": prompt}],
@@ -912,19 +1169,18 @@ def test_streaming_vs_non_streaming_consistency(client, load_model):
     print(f"Consistent response: {stream_content}")
 
 
-@pytest.mark.skip(reason="Temporary skip for debugging")
 def test_streaming_error_handling(client, load_model):
     """Test streaming behavior with invalid input."""
     # Test with missing messages
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={"model": TEST_MODEL_NAME, "messages": [], "stream": True},
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
 
     # Test with invalid model
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": "invalid_model",
             "messages": [{"role": "user", "content": "Hello"}],
@@ -938,7 +1194,7 @@ def test_streaming_error_handling(client, load_model):
 def test_streaming_tool_calling_forced(client, load_model):
     """Test streaming response with forced tool calling."""
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [
@@ -1008,7 +1264,7 @@ def test_streaming_tool_calling_forced(client, load_model):
 def test_streaming_tool_calling_with_tools(client, load_model):
     """Test streaming response with actual tool definitions."""
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [
@@ -1085,7 +1341,7 @@ def test_streaming_non_native_tool_parser_warning(client, load_model):
     pytest.skip("Requires non-native tool parser configuration")
 
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,  # Model with non-native tool parser
             "messages": [{"role": "user", "content": "Call a function"}],
@@ -1130,7 +1386,7 @@ def test_streaming_non_native_tool_parser_warning(client, load_model):
 def test_streaming_mixed_content_and_tool_calls(client, load_model):
     """Test streaming when response contains both text content and tool calls."""
     response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [
@@ -1221,7 +1477,7 @@ def test_semantic_cache_hit_and_miss(client, load_model):
 
     # First request - should be a cache miss
     response1 = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": prompt}],
@@ -1237,7 +1493,7 @@ def test_semantic_cache_hit_and_miss(client, load_model):
 
     # Second request with same prompt - should be a cache hit
     response2 = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": prompt}],
@@ -1271,7 +1527,7 @@ def test_semantic_cache_clear_success(client, load_model):
 
     # Make a request to populate cache
     client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": "What is 2+2?"}],
@@ -1412,7 +1668,7 @@ def test_semantic_cache_tool_calls(client, load_model):
 
     # First request - cache miss
     response1 = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={"model": TEST_MODEL_NAME, "messages": prompt_messages, "tools": tools},
     )
     assert response1.status_code == status.HTTP_200_OK
@@ -1429,7 +1685,7 @@ def test_semantic_cache_tool_calls(client, load_model):
 
     # Second request - should be cache hit
     response2 = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={"model": TEST_MODEL_NAME, "messages": prompt_messages, "tools": tools},
     )
     assert response2.status_code == status.HTTP_200_OK
@@ -1479,7 +1735,7 @@ def test_semantic_cache_mixed_content_and_tool_calls(client, load_model):
 
     # First request
     response1 = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={"model": TEST_MODEL_NAME, "messages": prompt_messages, "tools": tools},
     )
     assert response1.status_code == status.HTTP_200_OK
@@ -1487,7 +1743,7 @@ def test_semantic_cache_mixed_content_and_tool_calls(client, load_model):
 
     # Second request - should be cached
     response2 = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={"model": TEST_MODEL_NAME, "messages": prompt_messages, "tools": tools},
     )
     assert response2.status_code == status.HTTP_200_OK
@@ -1522,7 +1778,7 @@ def test_list_cache_entries_with_pagination(client, load_model):
 
     for prompt in prompts:
         client.post(
-            "/v1/chat/completions/",
+            "/v1/chat/completions",
             json={
                 "model": TEST_MODEL_NAME,
                 "messages": [{"role": "user", "content": prompt}],
@@ -1569,7 +1825,7 @@ def test_get_cache_entry_by_id(client, load_model):
     # Add an entry
     prompt = "What is the capital of France?"
     completion_response = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": prompt}],
@@ -1630,7 +1886,7 @@ def test_delete_cache_entry_by_id(client, load_model):
 
     for prompt in prompts:
         client.post(
-            "/v1/chat/completions/",
+            "/v1/chat/completions",
             json={
                 "model": TEST_MODEL_NAME,
                 "messages": [{"role": "user", "content": prompt}],
@@ -1693,7 +1949,7 @@ def test_save_cache_success(client, load_model):
 
     for prompt in prompts:
         client.post(
-            "/v1/chat/completions/",
+            "/v1/chat/completions",
             json={
                 "model": TEST_MODEL_NAME,
                 "messages": [{"role": "user", "content": prompt}],
@@ -1912,7 +2168,7 @@ def test_semantic_cache_multi_step_tool_execution(client, load_model):
     ]
 
     response1 = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={"model": TEST_MODEL_NAME, "messages": step1_messages, "tools": tools},
     )
 
@@ -1961,7 +2217,7 @@ def test_semantic_cache_multi_step_tool_execution(client, load_model):
     ]
 
     response2 = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={"model": TEST_MODEL_NAME, "messages": step2_messages, "tools": tools},
     )
 
@@ -1981,7 +2237,7 @@ def test_semantic_cache_multi_step_tool_execution(client, load_model):
 
     # STEP 3: Repeat initial query (should be CACHE HIT from step 1)
     response3 = client.post(
-        "/v1/chat/completions/",
+        "/v1/chat/completions",
         json={
             "model": TEST_MODEL_NAME,
             "messages": step1_messages,  # Same as step 1

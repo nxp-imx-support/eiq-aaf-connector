@@ -16,6 +16,7 @@ from fastapi import BackgroundTasks
 from ..config.LoggerConfig import get_logger
 from ..llm_engines import Llm, LlmFactory
 from ..models.models import LlmConfig, ServerConfig
+from ..models.llm_params import LLMParams
 
 logger = get_logger(__name__)
 
@@ -38,12 +39,17 @@ class ModelManager:
         # Get config manager with optional custom config path
         self.server_config = server_config
         available_models = self.server_config.available_models
-        self.initialize_models(available_models)
+        self._llm_params = self.server_config.default_llm_params
 
-    def initialize_models(self, available_models: list[LlmConfig]):
+        self.initialize_models(
+            available_models=available_models,
+            llm_params=self._llm_params,
+        )
+
+    def initialize_models(self, available_models: list[LlmConfig], llm_params: LLMParams):
         for model_config in available_models:
             if model_config.enabled:
-                ret = self.__load_model(model_config)
+                ret = self.__load_model(model_config, llm_params=llm_params)
                 if ret != MMOpStatus.SUCCESS:
                     logger.error(f"Couldn't load model {model_config.name}")
 
@@ -51,7 +57,11 @@ class ModelManager:
         self, model_config: LlmConfig, background_tasks: BackgroundTasks
     ) -> MMOpStatus:
         if not model_config.name in self.models:
-            return self.__load_model(model_config, background_tasks)
+            return self.__load_model(
+                model_config=model_config,
+                llm_params=self._llm_params,
+                background_tasks=background_tasks,
+            )
         else:
             if self.models[model_config.name].ready:
                 # Update the tool parser with the one requested
@@ -70,7 +80,7 @@ class ModelManager:
         except KeyError:
             return MMOpStatus.MODEL_NOT_FOUND
 
-    def __load_model(self, model_config: LlmConfig, background_tasks: BackgroundTasks | None = None):
+    def __load_model(self, model_config: LlmConfig, llm_params: LLMParams, background_tasks: BackgroundTasks | None = None):
         params = {
             "model_name": model_config.name,
             "model_description": model_config.description,
@@ -80,9 +90,10 @@ class ModelManager:
             "tokenizer_path": model_config.tokenizer_path,
             # The intention of this is to let the model class know what type is the model to load (for Qwen VL class to Image or Video)
             "server_config": self.server_config,
-            "model_type": model_config.type
+            "model_type": model_config.type,
+            "llm_params": llm_params,
         }
-        
+
         logger.info(f"Loading Model as {model_config}")
         llm = self.llmFactory.create(model_config.type, params)
         if llm:

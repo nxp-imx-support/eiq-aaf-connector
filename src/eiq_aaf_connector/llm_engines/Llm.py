@@ -9,6 +9,7 @@
 # not retain, install, activate or otherwise use the software.
 #
 
+import copy
 import json
 import os
 import threading
@@ -25,6 +26,10 @@ from transformers.generation.streamers import TextIteratorStreamer
 from transformers.models.auto.tokenization_auto import AutoTokenizer
 
 from ..config.LoggerConfig import get_logger
+from ..models.llm_params import (
+    LLMParams,
+    LLMParamsRequest,
+)
 from ..models.models import (
     ChatMessage,
     ChatMessageFunction,
@@ -35,8 +40,6 @@ from ..models.models import (
     ChunkChoice,
     ChunkDelta,
     CompletionsChunk,
-    LLMParams,
-    LLMParamsRequest,
     ServerConfig,
     Usage,
 )
@@ -55,11 +58,24 @@ class Llm(ABC):
         model_description: str,
         max_prompt_size: int,
         server_config: ServerConfig,
+        llm_params: LLMParams,
         tool_calling: str = "no",
         llm_path: str = "",
         tokenizer_path: str = "",
         model_type: str = ""
     ):
+        """Initializes LLM interface object.
+
+        Args:
+            model_name: Name of the model.
+            model_description: Description of the model.
+            max_prompt_size: Max length of prompt in tokens.
+            llm_params: LLM parameters to be used as default.
+            tool_calling: Whether to be able to call tools.
+            llm_path: Path to language model.
+            tokenizer_path: Path to tokenizer model.
+
+        """
 
         if llm_path == "":
             llm_path = server_config.model_config_path.format(model_name)
@@ -74,16 +90,20 @@ class Llm(ABC):
         self._description = model_description
         self.set_tool_parser(tool_calling)
         self.max_prompt_size = max_prompt_size
-        self.llmParams: LLMParams = self.get_default_params("sampling")
+        self._llm_params: LLMParams = llm_params
         self._ready = False
         self.model: Optional[AraModelForCausalLM] = None
-        self.generation_config = AraGenerationConfig.from_pretrained(self.model_path)
+        self._model_generation_config = AraGenerationConfig.from_pretrained(self.model_path)
         self.custom_logits_processor = None
         self.model_type = model_type
         self.supports_semantic_cache = False
 
         #For QwenVL image or video temp files tracking
         self.temp_files = []
+
+    @property
+    def llm_params(self) -> LLMParams:
+        return self._llm_params
 
     def set_tool_parser(self, tool_calling: str):
         tool_parser_factory = ToolParserFactory()
@@ -103,8 +123,8 @@ class Llm(ABC):
         try:
             if self.model:
                 del self.model
-            if self.generation_config:
-                del self.generation_config
+            if self._model_generation_config:
+                del self._model_generation_config
             if self.custom_logits_processor:
                 del self.custom_logits_processor
             self._ready = False
@@ -116,11 +136,28 @@ class Llm(ABC):
 
     def _update_generation_config(self):
         """Update generation config based on current llmParams."""
-        if self.generation_config:
-            self.generation_config.temperature = self.llmParams.temperature
-            self.generation_config.top_k = self.llmParams.top_k
-            self.generation_config.top_p = self.llmParams.top_p
-            self.generation_config.do_sample = self.llmParams.temperature > 0
+        if self._model_generation_config:
+            self._model_generation_config.temperature = self._llm_params.temperature
+            self._model_generation_config.top_k = self._llm_params.top_k
+            self._model_generation_config.top_p = self._llm_params.top_p
+            self._model_generation_config.do_sample = self._llm_params.do_sample
+
+    def _ara_generation_config_with_overrides(
+        self, llm_params: LLMParams
+    ) -> AraGenerationConfig:
+        ara_generation_config = copy.deepcopy(self._model_generation_config)
+
+        if "temperature" in llm_params.model_fields_set:
+            ara_generation_config.temperature = llm_params.temperature
+            ara_generation_config.do_sample = llm_params.do_sample
+
+        if "top_k" in llm_params.model_fields_set:
+            ara_generation_config.top_k = llm_params.top_k
+
+        if "top_p" in llm_params.model_fields_set:
+            ara_generation_config.top_p = llm_params.top_p
+
+        return ara_generation_config
 
     def _create_tool_logits_processor(self, tools_schema: Optional[str] = None):
         """Create a custom logits processor for tool calling if needed."""
@@ -170,7 +207,10 @@ class Llm(ABC):
         pass
 
     def response_generator(
-        self, inputs: dict, tools_schema: Optional[str] = None
+        self,
+        inputs: dict,
+        generation_config: AraGenerationConfig,
+        tools_schema: Optional[str] = None,
     ) -> Generator[str, None, None]:
         """
         Generate streaming response tokens from the model given inputs.
@@ -183,7 +223,7 @@ class Llm(ABC):
             str: Decoded token strings as they are generated
         """
         # Create custom logits processor if tools are involved
-        logger.debug("generation_config: %s", self.generation_config)
+        logger.debug("generation_config: %s", generation_config)
         custom_processor = (
             self._create_tool_logits_processor(tools_schema) if tools_schema else None
         )
@@ -194,7 +234,7 @@ class Llm(ABC):
         generation_kwargs = {
             **inputs,
             "streamer": streamer,
-            "generation_config": self.generation_config,
+            "generation_config": generation_config,
         }
 
         if custom_processor:
@@ -279,8 +319,23 @@ class Llm(ABC):
 
         inputs, tools_schema = self.prepare_input(request)
 
+        logger.debug(f"Request parameters: {request.llm_params}")
+        logger.debug(f"Default parameters overriden by request parameters: {self._llm_params.with_overrides_model(overrides_model=request.llm_params)}")
+
         # Generate full response
-        response = "".join(self.response_generator(inputs, tools_schema))
+        response = "".join(
+            self.response_generator(
+                inputs=inputs,
+                generation_config=self._ara_generation_config_with_overrides(
+                    llm_params=self._llm_params.with_overrides_model(
+                        overrides_model=request.llm_params,
+                    ).with_postprocessing_mode(
+                        mode=request.post_processing_strategy
+                    )
+                ),
+                tools_schema=tools_schema,
+            )
+        )
         if isinstance(self.model._num_input_tokens, TorchTensor):
             num_input_tokens = int(self.model._num_input_tokens.numel())  # total elements
         else:
@@ -402,7 +457,17 @@ class Llm(ABC):
 
         yield serialize_chunk(response_chunk)
 
-        response_generator = self.response_generator(token_ids, tools_schema)
+        response_generator = self.response_generator(
+            inputs=token_ids,
+            generation_config=self._ara_generation_config_with_overrides(
+                llm_params=self._llm_params.with_overrides_model(
+                    overrides_model=request.llm_params,
+                ).with_postprocessing_mode(
+                    mode=request.post_processing_strategy
+                )
+            ),
+            tools_schema=tools_schema,
+        )
 
         state = GenerationState.TEXT
         current_response = ""
@@ -487,42 +552,16 @@ class Llm(ABC):
 
         return stats
 
-    def get_default_params(self, post_processing_approach: str) -> LLMParams:
-        """
-        Get default parameters for the LLM based on the specified post-processing approach.
-
-        Args:
-            post_processing_approach (str): The generation approach ("sampling" or "greedy")
-
-        Returns:
-            dict[str, int | float | str]: Dictionary containing generation parameters including
-                temperature, top_k, top_p, and other model configuration settings
-        """
-
-        # Default to Greedy
-        temperature = 0
-        top_k = 0
-        top_p = 0.0
-
-        if post_processing_approach == "sampling":
-            temperature = 0.2
-            top_k = 40
-            top_p = 0.9
-        elif post_processing_approach == "greedy":
-            temperature = 0
-            top_k = 0
-            top_p = 0.0
-
-        params = LLMParams(temperature=temperature, top_k=top_k, top_p=top_p)
-
-        return params
-
     def update_params(self, request: LLMParamsRequest) -> int:
         if request.post_processing_strategy:
-            self.llmParams = self.get_default_params(request.post_processing_strategy)
+            self._llm_params = self._llm_params.with_postprocessing_mode(
+                mode=request.post_processing_strategy
+            )
         elif request.params:
             try:
-                self.llmParams.update(**request.params)
+                self._llm_params = self._llm_params.with_overrides_model(
+                    overrides_model=LLMParams(**request.params)
+                )
             except Exception as e:
                 logger.error(e)
                 raise ValueError("Invalid LLMParamsRequest: Invalid params provided")
