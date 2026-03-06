@@ -525,13 +525,6 @@ class Llm(ABC):
 
         return stats
 
-    def update_generation_config(self, llm_params: LLMParams) -> None:
-        if self._model_generation_config:
-            self._model_generation_config.temperature = llm_params.temperature
-            self._model_generation_config.top_k = llm_params.top_k
-            self._model_generation_config.top_p = llm_params.top_p
-            self._model_generation_config.do_sample = llm_params.do_sample
-
     @property
     def ready(self) -> bool:
         return self._ready

@@ -262,45 +262,6 @@ async def display_metrics(model_name: str):
     return {model.name: response}
 
 
-@app.post("/params")
-async def update_model_params(req: LLMParamsRequest):
-    try:
-        model = model_manager.models[req.model_name]
-    except KeyError as e:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Model not found.",
-        ) from e
-
-    try:
-        # Override default LLM parameters with request-specific ones
-        llm_params = get_settings().server_config.llm_params.with_overrides(
-            overrides=req.params,
-        ).with_postprocessing_mode(
-            mode=req.post_processing_strategy,
-        )
-    except ValidationError as e:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(e),
-        ) from e
-
-    try:
-        # Update default application state with new LLM parameters
-        get_settings().server_config.llm_params = llm_params
-
-        model.update_generation_config(
-            llm_params=llm_params,
-        )
-    except ValueError as e:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(e),
-        ) from e
-    except Exception as e:
-        raise ValueError("Invalid LLMParamsRequest: Invalid params provided") from e
-
-
 @app.get("/params/{model_name}")
 async def get_model_params(model_name: str):
     try:

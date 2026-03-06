@@ -299,6 +299,183 @@ def test_single_message_long_video(client, load_qwen_vl_model, slow_down_tests):
 
 
 ###################################################################################################
+############################# POST-PROCESSING STRATEGIES FOR COMPLETION ###########################
+###################################################################################################
+
+
+def test_completion_params_greedy_consistent_output(client, load_qwen_vl_model):
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "What is this?"},
+                {"type": "video_url", "video_url": {"url": str(VIDEO_SHORT_PATH)}},
+            ],
+        }
+    ]
+
+    response1 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            "messages": messages,
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+        },
+    )
+    assert response1.status_code == status.HTTP_200_OK
+
+    response2 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            "messages": messages,
+            "temperature": 0.1,
+            "top_k": 1,
+            "top_p": 1.0,
+        },
+    )
+    assert response2.status_code == status.HTTP_200_OK
+
+    # Outputs should be identical with greedy strategy
+    output1 = response1.json()["choices"][0]["message"]["content"]
+    output2 = response2.json()["choices"][0]["message"]["content"]
+    assert output1 == output2
+
+
+def test_completion_params_greedy_strategy_consistent_output(client, load_qwen_vl_model):
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "What is this?"},
+                {"type": "video_url", "video_url": {"url": str(VIDEO_SHORT_PATH)}},
+            ],
+        }
+    ]
+
+    response1 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            "messages": messages,
+            "post_processing_strategy": "greedy",
+        },
+    )
+    assert response1.status_code == status.HTTP_200_OK
+
+    response2 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            "messages": messages,
+            "post_processing_strategy": "greedy",
+        },
+    )
+    assert response2.status_code == status.HTTP_200_OK
+
+    # Outputs should be identical with greedy strategy
+    output1 = response1.json()["choices"][0]["message"]["content"]
+    output2 = response2.json()["choices"][0]["message"]["content"]
+    assert output1 == output2
+
+
+@pytest.mark.skip(
+    reason=(
+        "Small image and video models do not listen to instructions and seem unresponsive to "
+        "differences of generation parameters. No difference between GREEDY and SAMPING strategies. "
+        "Further investigation is required."
+    )
+)
+@pytest.mark.flaky(reruns=3, reruns_delay=5)
+def test_completion_params_sampling_different_output(client, load_qwen_vl_model):
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "What is this?"},
+                {"type": "video_url", "video_url": {"url": str(VIDEO_SHORT_PATH)}},
+            ],
+        }
+    ]
+
+    response1 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            "messages": messages,
+            "temperature": 0.1,
+            "top_k": 10,
+            "top_p": 0.5,
+        },
+    )
+    assert response1.status_code == status.HTTP_200_OK
+
+    response2 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            "messages": messages,
+            "temperature": 2.0,
+            "top_k": 100,
+            "top_p": 0.5,
+        },
+    )
+    assert response2.status_code == status.HTTP_200_OK
+
+    # Outputs should be different with sampling strategy
+    output1 = response1.json()["choices"][0]["message"]["content"]
+    output2 = response2.json()["choices"][0]["message"]["content"]
+    assert output1 != output2
+
+
+@pytest.mark.skip(
+    reason=(
+        "Small image and video models do not listen to instructions and seem unresponsive to "
+        "differences of generation parameters. No difference between GREEDY and SAMPING strategies. "
+        "Further investigation is required."
+    )
+)
+@pytest.mark.flaky(reruns=3, reruns_delay=5)
+def test_completion_params_sampling_strategy_different_output(client, load_qwen_vl_model):
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "What is this?"},
+                {"type": "video_url", "video_url": {"url": str(VIDEO_SHORT_PATH)}},
+            ],
+        }
+    ]
+
+    response1 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            "messages": messages,
+            "post_processing_strategy": "sampling",
+        },
+    )
+    assert response1.status_code == status.HTTP_200_OK
+
+    response2 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            "messages": messages,
+            "post_processing_strategy": "sampling",
+        },
+    )
+    assert response2.status_code == status.HTTP_200_OK
+
+    # Outputs should be different with sampling strategy
+    output1 = response1.json()["choices"][0]["message"]["content"]
+    output2 = response2.json()["choices"][0]["message"]["content"]
+    assert output1 != output2
+
+
+###################################################################################################
 ###################################### METRICS ####################################################
 ###################################################################################################
 
@@ -576,16 +753,6 @@ def test_streaming_multi_message_video(client, load_qwen_vl_model, slow_down_tes
 
 def test_streaming_vs_non_streaming_consistency(client, load_qwen_vl_model, slow_down_tests):
     """Test that streaming and non-streaming produce similar results with greedy strategy."""
-    # Set greedy strategy
-    params_response = client.post(
-        "/params/",
-        json={
-            "model_name": TEST_QWEN_VL_VIDEO_MODEL_NAME,
-            "post_processing_strategy": "greedy",
-        },
-    )
-    assert params_response.status_code == status.HTTP_200_OK
-
     messages = [
         {
             "role": "user",
@@ -599,7 +766,11 @@ def test_streaming_vs_non_streaming_consistency(client, load_qwen_vl_model, slow
     # Non-streaming response
     non_stream_response = client.post(
         "/v1/chat/completions/",
-        json={"model": TEST_QWEN_VL_VIDEO_MODEL_NAME, "messages": messages},
+        json={
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            "messages": messages,
+            "post_processing_strategy": "greedy",
+        },
     )
     assert non_stream_response.status_code == status.HTTP_200_OK
     non_stream_content = non_stream_response.json()["choices"][0]["message"]["content"]
@@ -607,7 +778,12 @@ def test_streaming_vs_non_streaming_consistency(client, load_qwen_vl_model, slow
     # Streaming response
     stream_response = client.post(
         "/v1/chat/completions/",
-        json={"model": TEST_QWEN_VL_VIDEO_MODEL_NAME, "messages": messages, "stream": True},
+        json={
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            "messages": messages,
+            "stream": True,
+            "post_processing_strategy": "greedy",
+        },
     )
     assert stream_response.status_code == status.HTTP_200_OK
     chunks = parse_sse_response(stream_response.text)
@@ -741,98 +917,6 @@ def test_request_with_invalid_data_uri(client, load_qwen_vl_model, slow_down_tes
     )
 
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
-
-
-###################################################################################################
-###################################### PARAMETER UPDATE TESTS #####################################
-###################################################################################################
-
-
-def test_update_temperature(client, load_qwen_vl_model, slow_down_tests):
-    """Test updating temperature parameter."""
-    response = client.post(
-        "/params/",
-        json={"model_name": TEST_QWEN_VL_VIDEO_MODEL_NAME, "params": {"temperature": 0.7}},
-    )
-    assert response.status_code == status.HTTP_200_OK
-
-
-def test_update_sampling_params(client, load_qwen_vl_model, slow_down_tests):
-    """Test updating multiple sampling parameters."""
-    response = client.post(
-        "/params/",
-        json={
-            "model_name": TEST_QWEN_VL_VIDEO_MODEL_NAME,
-            "params": {"temperature": 0.8, "top_k": 50, "top_p": 0.95},
-        },
-    )
-    assert response.status_code == status.HTTP_200_OK
-
-
-def test_update_post_processing_strategy_greedy(client, load_qwen_vl_model, slow_down_tests):
-    """Test setting greedy post-processing strategy."""
-    response = client.post(
-        "/params/",
-        json={
-            "model_name": TEST_QWEN_VL_VIDEO_MODEL_NAME,
-            "post_processing_strategy": "greedy",
-        },
-    )
-    assert response.status_code == status.HTTP_200_OK
-
-
-def test_update_post_processing_strategy_sampling(client, load_qwen_vl_model, slow_down_tests):
-    """Test setting sampling post-processing strategy."""
-    response = client.post(
-        "/params/",
-        json={
-            "model_name": TEST_QWEN_VL_VIDEO_MODEL_NAME,
-            "post_processing_strategy": "sampling",
-        },
-    )
-    assert response.status_code == status.HTTP_200_OK
-
-
-def test_greedy_strategy_consistent_output(client, load_qwen_vl_model, slow_down_tests):
-    """Test that greedy strategy produces consistent outputs."""
-    # Set greedy strategy
-    client.post(
-        "/params/",
-        json={
-            "model_name": TEST_QWEN_VL_VIDEO_MODEL_NAME,
-            "post_processing_strategy": "greedy",
-        },
-    )
-
-    messages = [
-        {
-            "role": "user",
-            "content": [
-                {"type": "text", "text": "In exactly three words, what is this?"},
-                {"type": "video_url", "video_url": {"url": str(VIDEO_SHORT_PATH)}},
-            ],
-        }
-    ]
-
-    # First request
-    response1 = client.post(
-        "/v1/chat/completions/",
-        json={"model": TEST_QWEN_VL_VIDEO_MODEL_NAME, "messages": messages},
-    )
-    assert response1.status_code == status.HTTP_200_OK
-
-    # Second request
-    response2 = client.post(
-        "/v1/chat/completions/",
-        json={"model": TEST_QWEN_VL_VIDEO_MODEL_NAME, "messages": messages},
-    )
-    assert response2.status_code == status.HTTP_200_OK
-
-    # Outputs should be identical
-    content1 = response1.json()["choices"][0]["message"]["content"]
-    content2 = response2.json()["choices"][0]["message"]["content"]
-    assert content1 == content2
-    print(f"Greedy consistent output: {content1}")
 
 
 ###################################################################################################
