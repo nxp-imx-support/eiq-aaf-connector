@@ -38,6 +38,7 @@ dependencies = [
     "librosa>=0.11.0",
     "optimum-ara>=2.0",
     "sentence-transformers>=5.2.0",
+    "pydantic-settings>=2.13.1",
 ]
 
 [tool.pytest.ini_options]

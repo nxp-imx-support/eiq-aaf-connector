@@ -19,8 +19,8 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Response, status
 from fastapi.responses import StreamingResponse
 
 from .benchmark.guidedgen_bench import benchmark_guided_generation
-from .config.ConfigManager import ConfigManager, get_config_manager
 from .config.LoggerConfig import LoggerConfig, get_logger
+from .dependencies import get_server_config
 from .model_manager.ModelManager import MMOpStatus, ModelManager
 from .models.llm_params import LLMParamsRequest
 from .models.models import (
@@ -35,15 +35,13 @@ from .semantic_caching.cache_orchestrator import semantic_cache_orchestrator
 
 # Global instances - initialized lazily
 model_manager: ModelManager | None = None
-config_manager: ConfigManager | None = None
 logger = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global config_manager, model_manager, logger
+    global model_manager, logger
 
-    config_manager = get_config_manager()
-    server_config = config_manager.get_server_config()
+    server_config = get_server_config()
     model_manager = ModelManager(server_config)
 
     # Initialize logging early
