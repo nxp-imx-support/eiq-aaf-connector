@@ -134,31 +134,70 @@ curl -H 'Content-Type: application/json' -d '{ "model":"qwen2_5-7b","messages":[
 **Auto Prompt Truncation automatically drops old messages when conversation exceeds max_prompt_size.
 
 ## TESTING
-To run testing suites, you can use tox or pytest directly, but we recommend using tox.
 
-1. Run all tests and evals:
+To run local testing suites, you can use tox or pytest directly, but we recommend using tox.
+
+### Testing locally with tox
+
+Run all tests and evals:
+
 ```bash
-tox
+uv run tox
 ```
 
-2. Run source-based tests:
+Run source-based tests:
+
 ```bash
-tox -e dev
+uv run tox -e dev
 ```
 
-3. Run tests on built wheel:
+Run tests on built wheel:
+
 ```bash
-tox -e built
+uv run tox -e built
 ```
 
-4. Run eval suite:
+Run eval suite:
+
 ```bash
-tox -e eval
+uv run tox -e eval
 ```
 
-5. Run semantic cache tests:
+Run semantic cache tests:
+
 ```bash
-tox -e semantic-cache
+uv run tox -e semantic-cache
+```
+
+### Testing locally with pytest
+
+Run all tests:
+
+```bash
+make test
+```
+
+If you just want to run a single test, do it like this:
+
+```bash
+make test-setup # Install test dependencies
+uv run pytest tests/test_main.py::test_load_model
+```
+
+### Troubleshooting
+
+#### Cryptic error messages and/or failing `test_main.py::test_load_model` test
+
+This typically indicates that the ARA module has crashed.
+
+The ARA module then needs to be power-cycled. This applies to both the PCIe version and to the USB version.
+
+In both cases, it is best to also restart the host.
+
+Remember to remount the model drive, e.g.:
+
+```bash
+sudo mount /dev/sdb1 /usr/share/llm
 ```
 
 ## DEV COMMANDS
