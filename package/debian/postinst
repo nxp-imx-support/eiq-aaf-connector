@@ -157,16 +157,7 @@ section "Installing deps on venv"
 uv pip install --no-progress /usr/share/python-wheels/optimum_ara-2.0.0.2-py3-none-any.whl
 uv pip install --no-progress /usr/share/python-wheels/eiq_aaf_connector-2.0.0-py3-none-any.whl
 
-# Get the file path of the .venv
-echo "Installing LICENSE and SBOM files..."
-PYTHON_VERSION=$(python3 -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')")
-CONNECTOR_PKG_DIR="/usr/share/eiq/aaf_connector/venv/lib/python${PYTHON_VERSION}/site-packages/eiq_aaf_connector"
-
 deactivate
-
-# Copy LICENSE and SBOM to the installed package location
-cp /usr/share/eiq/aaf_connector/LICENSE "$CONNECTOR_PKG_DIR/"
-cp /usr/share/eiq/aaf_connector/SBOM.spdx.json "$CONNECTOR_PKG_DIR/"
 
 # Create systemd service file
 section "Creating systemd service script..."

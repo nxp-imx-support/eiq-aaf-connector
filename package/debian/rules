@@ -27,9 +27,11 @@ override_dh_auto_install:
 	mkdir -p debian/eiq-aaf-connector/usr/share/python-wheels/
 	cp ../build/*.whl debian/eiq-aaf-connector/usr/share/python-wheels/
 
-	# Install configuration files
+	# Install configuration files, LICENSE, and SBOM
 	mkdir -p debian/eiq-aaf-connector/usr/share/eiq/aaf_connector
 	cp ../config/server_config.json debian/eiq-aaf-connector/usr/share/eiq/aaf_connector/server_config.json
+	cp ../LICENSE debian/eiq-aaf-connector/usr/share/eiq/aaf_connector/LICENSE
+	cp ../SBOM.spdx.json debian/eiq-aaf-connector/usr/share/eiq/aaf_connector/SBOM.spdx.json
 
 	#Install helpful script
 	mkdir -p debian/eiq-aaf-connector/usr/bin/
