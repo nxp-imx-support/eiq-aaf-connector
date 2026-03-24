@@ -1,0 +1,13 @@
+eiq-aaf-connector (2.0) Released; urgency=medium
+
+  * Update Connector to 2.0 release
+  * Update deb scripts to align with rt-sdk-ara2 2.0 dependency
+
+ -- Andrei Simescu <andrei.simescu@nxp.com>  Tue, 10 Feb 2026 16:10:23 +0200
+
+eiq-aaf-connector (0.1.0-1) unstable; urgency=medium
+
+  * First package version.
+  * Create unique venv for the Connector.
+
+ -- Juan Jorge Mendoza <juanjorge.mendoza@nxp.com>  Thu, 11 Dec 2025 12:13:03 -0600

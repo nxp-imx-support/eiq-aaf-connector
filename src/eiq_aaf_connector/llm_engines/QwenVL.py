@@ -1,0 +1,316 @@
+# Copyright 2025-2026 NXP
+#
+# NXP Proprietary. This software is owned or controlled by NXP
+# and may only be used strictly in accordance with the applicable license terms.
+# By expressly accepting such terms or by downloading, installing, activating
+# and/or otherwise using the software, you are agreeing that you have read, and
+# that you agree to comply with and are bound by, such license terms.
+# If you do not agree to be bound by the applicable license terms, then you may
+# not retain, install, activate or otherwise use the software.
+#
+
+import base64
+import json
+import os
+import tempfile
+from typing import override
+
+import cv2
+from fastapi import HTTPException, status
+from optimum.ara import (
+    AraGenerationConfig,
+    AraQwen2_5_ImageForConditionalGeneration,
+    AraQwen2_5_VLForConditionalGeneration,
+    QwenVLProcessor,
+)
+from PIL import Image
+from qwen_vl_utils import process_vision_info
+from transformers import AutoProcessor
+
+from ..config.LoggerConfig import get_logger
+from ..models.function_schema_models import FunctionSchemaCollection
+from ..models.models import (
+    ChatRequest,
+    ImageContentPart,
+    TextContentPart,
+    VideoContentPart,
+)
+from .Llm import Llm
+
+logger = get_logger(__name__)
+
+
+class QwenVL(Llm):
+    @override
+    def set_tool_parser(self, tool_calling: str):
+        parser = super().set_tool_parser(tool_calling)
+        if parser is not None:
+            logger.warning(
+                f"Tool calling is not supported for model {self._name}. Set 'tool_calling' to 'no' to supress this warning."
+            )
+
+        self.tool_parser = None
+
+    @override
+    def load_model(self) -> None:
+        """Load the HuggingFace model and set up generation config."""
+        try:
+            if self.model_type == "qwen_vl_video":
+                self.model = AraQwen2_5_VLForConditionalGeneration.from_pretrained(self.model_path) 
+            elif self.model_type == "qwen_vl_image":
+                self.model = AraQwen2_5_ImageForConditionalGeneration.from_pretrained(self.model_path)
+            self.processor = QwenVLProcessor()
+            self.ImageProcessor = AutoProcessor.from_pretrained("Qwen/Qwen2.5-VL-3B-Instruct") 
+            self.VisionProcessor = process_vision_info
+
+            self.generation_config = AraGenerationConfig.from_pretrained(self.model_path)
+            self._ready = True
+            logger.info(f"Model {self._name} loaded successfully")
+        except Exception as e:
+            logger.error(f"Failed to load model {self._name}: {e}")
+            raise HTTPException(
+                detail="Error loading requested model",
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY
+            ) from e
+
+    def preprocess_video(self, input_path: str) -> str:
+        """Convert any video to 8 seconds, 2 FPS, 336x336"""
+        cap = cv2.VideoCapture(input_path)
+
+        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmp_file:
+            preprocessed_video_path = tmp_file.name
+
+        # Get 16 frames evenly spaced
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        frame_indices = [int(i * total_frames / 16) for i in range(16)]
+
+        frames = []
+        for idx in frame_indices:
+            cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
+            ret, frame = cap.read()
+            if ret:
+                frame = cv2.resize(frame, (336, 336))
+                frames.append(frame)
+
+        cap.release()
+
+        # Write new video
+        fourcc = cv2.VideoWriter.fourcc(*"mp4v")
+        out = cv2.VideoWriter(preprocessed_video_path, fourcc, 2.0, (336, 336))
+        for frame in frames:
+            out.write(frame)
+        out.release()
+
+        return preprocessed_video_path
+
+    def preprocess_image(self, input_path: str) -> str:
+        """Resize image to 336x336 and save to temporary file"""
+        try:
+            logger.info(f"Processing image: {input_path}")
+            img = Image.open(input_path)
+            img = img.resize((336, 336))
+
+            with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp_file:
+                preprocessed_image_path = tmp_file.name
+                img.save(preprocessed_image_path, format='JPEG')
+
+            self.temp_files.append(preprocessed_image_path)
+            return preprocessed_image_path
+        except Exception as e:
+            logger.error(f"Failed to preprocess image: {e}")
+            raise HTTPException(
+                detail="Image content is required for QwenVL Image model",
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY
+            ) from e
+
+    def _cleanup_temp_files(self):
+        """Clean up all temporary files created during processing"""
+        for temp_file in self.temp_files:
+            try:
+                if os.path.exists(temp_file):
+                    os.unlink(temp_file)
+                    logger.debug(f"Cleaned up temporary file: {temp_file}")
+            except Exception as e:
+                logger.warning(f"Failed to clean up temporary file {temp_file}: {e}")
+                raise HTTPException(
+                    detail="Error trying to delete temp files",
+                    status_code=status.HTTP_404_NOT_FOUND
+                ) from e
+        self.temp_files.clear()
+
+    def decode_data_uri(self, data_uri: str, media_type: str) -> str:
+        """Decode data URI and save to temporary file"""
+        if ',' not in data_uri:
+            logger.error(f"Invalid data URI format: {data_uri}")
+            raise ValueError(f"Invalid data URI format for {media_type} content")
+
+        base64_data = data_uri.split(',')[1]
+        mime_part = data_uri.split(',')[0]
+        mime_type = mime_part.split(':')[1].split(';')[0]
+
+        file_extension = mime_type.split('/')[-1]
+
+        with tempfile.NamedTemporaryFile(suffix=f".{file_extension}", delete=False) as tmp_file:
+            file_path = tmp_file.name
+            binary_data = base64.b64decode(base64_data)
+            tmp_file.write(binary_data)
+        self.temp_files.append(file_path)
+        return file_path
+
+    @override
+    def prepare_input(self, request: ChatRequest) -> tuple:
+        """
+        Prepare prompt and truncate messages to fit within model's context limit.
+
+        Args:
+            request (ChatRequest): The chat request to prepare
+
+        Returns:
+            tuple: (inputs dict, tools_schema str or None) ready for generation
+        """
+        request = self.pre_parse_request(request)
+
+        # Convert tools to OpenAI format if present
+        tools_json = None
+        tools_schema = None
+        if request.tools:
+            tools_json = (
+                json.loads(request.tools) if isinstance(request.tools, str) else request.tools
+            )
+            function_collection = FunctionSchemaCollection.from_openai_format(tools_json)
+            tools_schema = function_collection.to_json_schema()
+
+        conversation = []
+        latest_video = None
+        last_image_url = None
+
+        # Scan for video and images in messages
+        for message in request.messages:
+            if message.role == "user" and isinstance(message.content, list):
+                for part in message.content:
+                    if isinstance(part, VideoContentPart):
+                        latest_video = part.video_url.url
+                    elif isinstance(part, ImageContentPart):
+                        last_image_url = part.image_url.url
+                    elif isinstance(part, TextContentPart):
+                        pass
+
+        # Check if we have either video or images
+        if not latest_video and not last_image_url:
+            logger.error("No video or image content found in user message")
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Video or image content is required for QwenVL model"
+            )
+
+        # Check if we are actually process the correct media type.
+        if self.model_type == "qwen_vl_video" and last_image_url:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Video Model only supports Video input."
+            )
+
+        if self.model_type == "qwen_vl_image" and latest_video:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Image Model only supports Image input."
+            )
+
+        # Build conversation
+        for msg in request.messages[:]:
+            if isinstance(msg.content, str):
+                conversation.append(
+                    {
+                        "role": msg.role,
+                        "content": [{"type": "text", "text": msg.content}],
+                    }
+                )
+            elif isinstance(msg.content, list):
+                content_list = []
+                for part in msg.content:
+                    if isinstance(part, TextContentPart):
+                        content_list.append({"type": "text", "text": part.text})
+                conversation.append({"role": msg.role, "content": content_list})
+
+        # Check if it's a data URI or a file path
+        if latest_video:
+            if latest_video.startswith("data:"):
+                # Handle data URI
+                if "," not in latest_video:
+                    logger.error(f"Invalid data URI format: {latest_video}")
+                    raise ValueError("Invalid data URI format for video content")
+
+                base64_data = latest_video.split(",")[1]
+                mime_part = latest_video.split(",")[0]
+                mime_type = mime_part.split(":")[1].split(";")[0]
+
+                file_extension = mime_type.split("/")[-1]
+
+                with tempfile.NamedTemporaryFile(suffix=f".{file_extension}", delete=False) as tmp_file:
+                    video_file_path = tmp_file.name
+                    video_binary_data = base64.b64decode(base64_data)
+                    tmp_file.write(video_binary_data)
+
+                latest_video = video_file_path
+
+            if not os.path.exists(latest_video):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Requested video does not exist.",
+                )
+
+            latest_video = self.preprocess_video(latest_video)
+            conversation[-1]["content"].append(
+                {
+                    "type": "video",
+                    "video": latest_video,
+                    "fps": self.processor.fps,
+                    "resized_height": self.processor.resized_height,
+                    "resized_width": self.processor.resized_width,
+                }
+            )
+
+            processed_inputs = self.processor(conversation=conversation, video_path=latest_video, prompt="")
+
+        # Process images if present (and no video)
+        elif last_image_url:
+            # Only process the last image (multiple images not supported)
+            # Handle data URI or file path
+            if last_image_url.startswith('data:'):
+                image_path = self.decode_data_uri(last_image_url, "image")
+            else:
+                image_path = last_image_url
+
+            # Verify image exists
+            if not os.path.exists(image_path):
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Requested image does not exist: {image_path}"
+                )
+
+            # Preprocess the image
+            preprocessed_image = self.preprocess_image(image_path)
+            # Preparation for inference
+            # Just pass last conversation since currently multiple conversations are not supported
+            conversation[-1]["content"].append(
+                {
+                    "type": "image",
+                    "image": preprocessed_image,
+                }
+            )
+
+            text = self.ImageProcessor.apply_chat_template(
+                conversation, tokenize=False, add_generation_prompt=True
+            )
+            image_inputs, video_inputs = self.VisionProcessor(conversation)
+            processed_inputs = self.ImageProcessor(
+                text=[text],
+                images=image_inputs,
+                videos=video_inputs,
+                padding=True,
+                return_tensors="pt",
+            )
+
+        self._cleanup_temp_files()
+
+        return processed_inputs, tools_schema
