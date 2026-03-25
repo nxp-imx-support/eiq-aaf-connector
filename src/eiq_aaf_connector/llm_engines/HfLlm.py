@@ -122,7 +122,7 @@ class HfLlm(Llm):
                     conversation=[msg.model_dump() for msg in request.messages],
                     tokenize=False,
                     add_generation_prompt=True,
-                    tools=tools_json,
+                    tools=[tool.model_dump() for tool in request.tools] if request.tools else [],
                 )
                 inputs = self.tokenizer(prompt, return_tensors="pt")
 
