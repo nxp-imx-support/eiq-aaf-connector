@@ -145,23 +145,24 @@ PACKAGE_VERSION="2.0"
 header "${PACKAGE_NAME} v${PACKAGE_VERSION} - Installation"
 
 # Create Python virtual environment
-section "Setting up eIQ AAF Connector space"
+section "Setting up eIQ AAF Connector environment"
 info "Installing uv..."
 python3 -m pip install uv
 
-info "Creating python venv (/usr/share/eiq/aaf_connector/venv)..."
-uv venv /usr/share/eiq/aaf_connector/venv
-source /usr/share/eiq/aaf_connector/venv/bin/activate
+info "Creating python venv (/usr/share/eiq/aaf-connector/venv)..."
+uv venv "/usr/share/eiq/aaf-connector/venv"
+source "/usr/share/eiq/aaf-connector/venv/bin/activate"
 
-section "Installing deps on venv"
+section "Installing dependencies in venv"
 uv pip install --no-progress /usr/share/python-wheels/optimum_ara-2.0.0.2-py3-none-any.whl
 uv pip install --no-progress /usr/share/python-wheels/eiq_aaf_connector-2.0.0-py3-none-any.whl
+success "Python packages installed"
 
 deactivate
 
 # Create systemd service file
-section "Creating systemd service script..."
-cat > /etc/systemd/system/eiq-aaf-connector.service << 'EOF'
+section "Creating systemd service..."
+cat > /etc/systemd/system/eiq-aaf-connector.service << EOF
 [Unit]
 Description=eIQ AAF Connector Service
 After=network.target rt-sdk-ara2.service
@@ -169,8 +170,8 @@ After=network.target rt-sdk-ara2.service
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/usr/share/eiq/aaf_connector
-ExecStart=/usr/share/eiq/aaf_connector/venv/bin/connector --host 127.0.0.1 --port 8000
+WorkingDirectory=/usr/share/eiq/aaf-connector
+ExecStart=/usr/share/eiq/aaf-connector/venv/bin/connector --host 127.0.0.1 --port 8000
 Restart=on-failure
 RestartSec=5s
 StandardOutput=journal
@@ -180,9 +181,31 @@ StandardError=journal
 WantedBy=multi-user.target
 EOF
 
+success "Systemd service file created"
+
+# Reload systemd and enable service for automatic start on boot
+section "Configuring service to start on boot..."
 systemctl daemon-reload
-info "To enable the service run: systemctl enable eiq-aaf-connector.service"
-info "To start the service run: systemctl start eiq-aaf-connector.service"
+systemctl enable eiq-aaf-connector.service
+success "Service enabled for automatic start on boot"
+
+# Start the service now
+section "Starting eIQ AAF Connector service..."
+systemctl start eiq-aaf-connector.service
+success "Service started"
 
 header "Installation completed successfully!"
-info "eIQ AAF Connector ready. Try 'aaf_connector'."
+info "eIQ AAF Connector is now running and will start automatically on boot."
+info ""
+info "Installation directory: /usr/share/eiq/aaf-connector"
+info "  ├── venv/              # Python virtual environment"
+info "  ├── wheels/            # Python wheel packages"
+info "  ├── server_config.json # Configuration file"
+info "  ├── LICENSE            # License file"
+info "  └── SBOM.spdx.json     # Software Bill of Materials"
+info ""
+info "Useful commands:"
+info "  - Check status: systemctl status eiq-aaf-connector.service"
+info "  - View logs: journalctl -u eiq-aaf-connector.service -f"
+info "  - Stop service: systemctl stop eiq-aaf-connector.service"
+info "  - Disable auto-start: systemctl disable eiq-aaf-connector.service"

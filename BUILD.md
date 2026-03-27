@@ -55,14 +55,14 @@ The built Debian package includes:
 ### Installed Files
 
 - **Python Wheel**: `/usr/share/python-wheels/eiq_aaf_connector-<version>-py3-none-any.whl`
-- **Configuration**: `/usr/share/eiq/aaf_connector/server_config.json`
+- **Configuration**: `/usr/share/eiq/aaf-connector/server_config.json`
 - **Documentation**: Package documentation in `/usr/share/doc/eiq-aaf-connector/`
 
 ### Dependencies
 
 - `python3` - Python 3 interpreter
 - `python3-pip` - Python package installer
-- `rt-sdk-ara2` - Kinara Runtime SDK for ARA2
+- `rt-sdk-ara2` - ARA Runtime SDK for ARA240
 - Standard Python 3 dependencies (automatically resolved)
 
 ## Installation
@@ -80,7 +80,6 @@ The configuration process should be done on the `postinst` script. Please review
 ## Related Documentation
 
 - [README.md](README.md) - Usage and configuration instructions
-- [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md) - API reference
 - [Debian Policy Manual](https://www.debian.org/doc/debian-policy/) - Debian packaging guidelines
 - [Python Packaging Guide](https://packaging.python.org/) - Python packaging best practices
 

@@ -1,4 +1,57 @@
-# REST-based server for inference on LLMs running on i.MX devices with Kinara NPU
+<div align="center">
+
+# eIQ AAF Connector - REST-based server for ARA-240 LLM inference
+
+[![License](https://img.shields.io/badge/License-Proprietary-red?logo=addthis&logoColor=white)](./LICENSE.txt)
+[![Platforms](https://img.shields.io/badge/Platforms-FRDM_i.MX_8M_Plus_|_FRDM_i.MX_95-blue?logo=arm&logoColor=white)](https://www.nxp.com/products/processors-and-microcontrollers/arm-processors/i-mx-applications-processors:IMX_HOME)
+[![Language](https://img.shields.io/badge/Python-00599C?logo=python)](https://python.org/)
+[![AI/ML](https://img.shields.io/badge/AI/ML-GenAI-orange?logo=openai&logoColor=white)](https://www.nxp.com/docs/en/user-guide/UG10166.pdf)
+[![BSP](https://img.shields.io/badge/BSP_>=-LF6.18.2--1.0.0-purple.svg?logo=linux&logoColor=white)](https://www.nxp.com/design/design-center/software/embedded-software/i-mx-software/embedded-linux-for-i-mx-applications-processors:IMXLINUX)
+
+---
+
+</div>
+
+## Overview
+
+The eIQ AAF Connector is a REST-based server that enables LLM inference on NXP i.MX processors with the ARA-240 DNPU. It provides a simple Chat Completions-based HTTP interface for serving models to client applications.
+
+```mermaid
+graph LR
+    subgraph FRDM_iMX["**FRDM i.MX Platform (Host)**"]
+        subgraph AAF_Server["**eIQ AAF Connector**"]
+                API["REST API Server"]
+                Optimum["Optimum Ara"]
+            end
+        subgraph proxy["**Ara240 Runtime SDK**"]
+            LB["Proxy"]
+        end
+    end
+        
+    subgraph Accelerator["**Ara240 DNPU**"]
+            Model["Loaded LLM<br/>(model.dvm)"]
+    end
+        API -->|Prompt| Optimum
+    Optimum <-->|socket| proxy
+    
+    %% Hardware Communication
+    proxy <-->|PCIe | Model
+    
+    %% Response Flow
+    Optimum -.->|Streaming Tokens| API
+
+    linkStyle default stroke: #FF7400, stroke-width: 2px;
+    
+    style FRDM_iMX fill:#EBE7DD,stroke:#262626,color:#262626
+    style Accelerator fill:#EBE7DD,stroke:#262626,color:#262626
+    style AAF_Server fill:#HEX #262626,stroke:#000000,color:#F7F5F1
+    style proxy fill:#HEX #262626,stroke:#000000,color:#F7F5F1
+
+    style API fill:#69CA00,stroke:#262626,color:#262626
+    style Optimum fill:#0EAFE0,stroke:#262626,color:#262626
+    style Model fill:#FFD800,stroke:#262626,color:#262626
+    style LB fill:#F7F5F1,stroke:#262626,color:#262626
+```
 
 ## Building the Package
 
@@ -6,12 +59,11 @@ For instructions on building the Debian package from source, see [BUILD.md](BUIL
 
 ## Prerequisites
 - i.MX 8MP FRDM or i.MX 95 FRDM board
-- imx-image-full lf-6.12.34
+- LF6.18.2-1.0.0 BSP (Q1 2026)
 
 The ARA Runtime SDK must be installed on the board.
 
-*Note:* It is highly recommended to use ssh instead of the serial port when running the uv commands.
-*NOTE for HF-API models:* The DV_TGT_ROOT variable needs to be set to the Kinara SDK installation directory. We suggest using a .env file to set it.
+*Note:* If using the project from sources, it is highly recommended to use ssh instead of the serial port when running uv commands. If you need to use the serial port, run `uv sync` commands with `--no-progress`.
 
 ## Instructions
 
@@ -19,7 +71,7 @@ The ARA Runtime SDK must be installed on the board.
 1. Install the deb package
 2. Activate the virtual environment
 ```bash
-source /usr/share/eiq/aaf_connector/venv/bin/activate
+source /usr/share/eiq/aaf-connector/venv/bin/activate
 ```
 3. Run the connector:
 ```bash
@@ -45,7 +97,7 @@ The default path of the file is `./config/server_config.json`.
 | `semantic_cache` | array | No | - | Controls semantic prompt caching | See Semantic Cache Parameters below |
 
 Notes:
-1. To capture requests and responses to the /v1/chat/completions endpoint, use DEBUG as the log level. Then, when sending a completion request, the server will log the latest full request and response JSONs to the latest_response.json file in the root of the project. This can be used for analysis and to easily reproduce issues.
+1. To capture requests and responses to the /v1/chat/completions endpoint, use DEBUG as the log level. Then, when sending a completion request, the server will log the latest full request and response JSONs to the `latest_response.json` file in the root of the project. This can be used for analysis and to easily reproduce issues.
 2. Assuming the models are all kept in storage using the same folder structure, the model_config_path and model_tokenizer_path parameters can be used to provide the default template, allowing users to skip the values in the JSON config for each model.The model name will be used to fill in the {} placeholder in the paths.
 3. Multiple models can be enabled and loaded at the same time. The client must specify which model to use in the request. Make sure the ARA2 model has enough memory to load all enabled models.
 
@@ -109,21 +161,13 @@ Notes:
 
 1. After server init, run the following command to check that the server is working:
 
-Qwen.5 7B template
+Qwen2.5 7B template
 ```bash
-curl -H 'Content-Type: application/json' -d '{ "model":"qwen2_5-7b","messages":[{"role":"user", "content":"Who are you?"}]}' -X POST 0.0.0.0:8000/v1/chat/completions
+curl -H 'Content-Type: application/json' -d '{ "model":"Qwen2.5-7B-Instruct","messages":[{"role":"user", "content":"Who are you?"}]}' -X POST 0.0.0.0:8000/v1/chat/completions
 ```
-```bash
 Qwen2.5 3B Image template
+```bash
 curl -H 'Content-Type: application/json' -d '{"model":"qwen2.5-image-3B","messages":[{"role":"user","content":[{"type":"text","text":"Describe the image"},{"type":"image_url","image_url":{"url":"/root/test_image.jpg"}}]}]}' -X POST 0.0.0.0:8621/v1/chat/completions
-```
-Llama2 7b specd template
-```bash
-curl -H 'Content-Type: application/json' -d '{ "model":"llama2-7b-specd","messages":[{"role":"user", "content":"Who are you?"}]}' -X POST 0.0.0.0:8621/v1/chat/completions
-```
-Llama3.2 3b instruct template
-```bash
-curl -H 'Content-Type: application/json' -d '{ "model":"llama-3.2-3b-instruct","messages":[{"role":"user", "content":"Who are you?"}]}' -X POST 0.0.0.0:8621/v1/chat/completions
 ```
 
 2. You can navigate to the UI documentation at http://0.0.0.0:8000/docs to interact with the API endpoints and test different requests using an OpenAPI interface.
@@ -137,7 +181,7 @@ curl -H 'Content-Type: application/json' -d '{ "model":"llama-3.2-3b-instruct","
 
 ## Feature Matrix
 
-| Feature | TextLLM | Qwen2.5-VL |
+| Feature | Text LLM | Qwen2.5-VL |
 |---------|---------|------------|
 | Tool Calling* | ✅ | ❌ |
 | Token Streaming | ✅ | ✅ |
@@ -146,6 +190,7 @@ curl -H 'Content-Type: application/json' -d '{ "model":"llama-3.2-3b-instruct","
 | Guided Generation for Tool Calling | ✅ | ❌ |
 | Prompt Caching* | ✅ | ❌ |
 | Video Input | ❌ | ✅ |
+| Image Input | ❌ | ✅ |
 | Conversation Context | ✅ | ✅ |
 | System Prompt | ✅ | ✅ |
 | Semantic Prompt Caching | ✅ | ❌ |

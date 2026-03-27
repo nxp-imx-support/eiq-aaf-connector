@@ -153,7 +153,7 @@ case "$1" in
         if [ "$1" = "purge" ]; then
           echo
           info "Removing venv..."
-          rm -rf /usr/share/eiq/aaf_connector
+          rm -rf /usr/share/eiq/aaf-connector
         fi
         ;;
     *)

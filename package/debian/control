@@ -20,5 +20,5 @@ Depends: ${python3:Depends},
          python3-pip
 Description: eIQ AAF Connector - OpenAI Compatible server for LLMs
  eIQ AAF Connector provides a REST-based server for LLM inference on ARA
- devices with Kinara NPU. It offers OpenAI-compatible APIs for language
+ devices with ARA-240 NPU. It offers OpenAI-compatible APIs for language
  model interactions on i.MX devices.

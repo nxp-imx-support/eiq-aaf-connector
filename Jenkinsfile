@@ -196,14 +196,14 @@ pipeline {
                             cat > update_config.py << 'PYTHON_EOF'
 import json
 
-with open('/usr/share/eiq/aaf_connector/server_config.json', 'r') as f:
+with open('/usr/share/eiq/aaf-connector/server_config.json', 'r') as f:
     config = json.load(f)
 
 for entry in config['available_models']:
     if entry.get('name') == 'qwen2_5-7b':
         entry['enabled'] = True
 
-with open('/usr/share/eiq/aaf_connector/server_config.json', 'w') as f:
+with open('/usr/share/eiq/aaf-connector/server_config.json', 'w') as f:
     json.dump(config, f, indent=2)
 PYTHON_EOF
                             python3 update_config.py
@@ -212,7 +212,7 @@ PYTHON_EOF
                         
                         // Start connector in background with proper detachment
                         remoteExec("""
-                            source /usr/share/eiq/aaf_connector/venv/bin/activate
+                            source /usr/share/eiq/aaf-connector/venv/bin/activate
                             nohup connector > ${APP_DIR}/connector.log 2>&1 &
                             sleep 10
                         """)

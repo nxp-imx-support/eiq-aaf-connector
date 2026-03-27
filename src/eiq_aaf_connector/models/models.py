@@ -1,6 +1,6 @@
 # Copyright 2025-2026 NXP
 #
-# NXP Confidential and Proprietary. This software is owned or controlled by NXP
+# NXP Proprietary. This software is owned or controlled by NXP
 # and may only be used strictly in accordance with the applicable license terms.
 # By expressly accepting such terms or by downloading, installing, activating
 # and/or otherwise using the software, you are agreeing that you have read, and
@@ -163,7 +163,7 @@ class LlmConfig(BaseModel):
     llm_path: str = ""
     tokenizer_path: str = ""
 
-    # Currently can't obtain this from kinara-llm. Default value is the one for the Qwen2.5 model.
+    # Default value is the one for the Qwen2.5 model.
     max_prompt_size: int = 2047
 
 
