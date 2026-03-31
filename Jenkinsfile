@@ -82,7 +82,7 @@ pipeline {
                         cd ${APP_DIR}
                         tar -xzf ${SUBPROJECT}_${BUILD_NUMBER}.tar.gz
                         rm ${SUBPROJECT}_${BUILD_NUMBER}.tar.gz
-                        uv sync --extra test
+                        uv sync --dev
                     """)
                 }
             }
