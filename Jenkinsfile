@@ -19,7 +19,7 @@ pipeline {
             description: 'Override QwenVL test model name (leave empty for default from config)'
         )
     }
-    
+
     options{
         lock(variable: 'RESOURCES', extra: [[label: params.BOARD_TYPE, resource: null, quantity: 1]], resource: null)
         timestamps()
@@ -34,6 +34,7 @@ pipeline {
         SUBPROJECT = "${PROJECT}-${COMPONENT}"
         ARCH = "arm64"
         SSH_OPTS = "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -o ServerAliveInterval=60"
+        ALLOW_CONCURRENT_BUILDS = allowConcurrentBuilds()
     }
 
     stages {
@@ -43,7 +44,7 @@ pipeline {
                 script {
                     env.TARGET_IP = env.RESOURCES0_IP
                     echo "Locked resource IP: ${env.TARGET_IP}"
-                    
+
                     // Test connectivity
                     sh """
                         ssh ${SSH_OPTS} ${TARGET_USER}@${TARGET_IP} "echo 'Board connection successful'" || {
@@ -92,10 +93,10 @@ pipeline {
                 script {
                     def testExitCode = 0
                     def envVars = buildEnvVars()
-                    
+
                     try {
                         sh "mkdir -p logs/"
-                        
+
                         remoteExec("""
                             set -e
                             cd ${APP_DIR}
@@ -107,10 +108,10 @@ pipeline {
                     } finally {
                         // Collect all test artifacts
                         collectTestArtifacts()
-                        
+
                         // Cleanup
                         remoteExec("pkill -9 connector || true")
-                        
+
                         if (testExitCode != 0) {
                             error("Tests failed")
                         }
@@ -129,12 +130,12 @@ pipeline {
                     if (params.TEST_MODEL_NAME) {
                         envVars += "EVAL_MODEL='${params.TEST_MODEL_NAME}' "
                     }
-                    
+
                     remoteExec("""
                         cd ${APP_DIR}
                         ${envVars}uv run tox -e eval
                     """)
-                    
+
                     remoteCopy(
                         "${APP_DIR}/test-results/bfcl_v4.json",
                         "logs/bfcl_v4_${BUILD_NUMBER}.json",
@@ -160,21 +161,21 @@ pipeline {
                         script: "ls build/deb/*.deb | head -n 1",
                         returnStdout: true
                     ).trim()
-                    
+
                     def debFileName = sh(
                         script: "basename ${debFile}",
                         returnStdout: true
                     ).trim()
-                    
+
                     echo "Found .deb file: ${debFileName}"
-                    
+
                     archiveArtifacts artifacts: "${debFile}", fingerprint: true
-                    
+
                     remoteCopy(
                         debFile,
                         "${APP_DIR}/${debFileName}"
                     )
-                    
+
                     remoteExec("""
                         cd ${APP_DIR}
                         dpkg -P eiq-aaf-connector || true
@@ -209,14 +210,14 @@ PYTHON_EOF
                             python3 update_config.py
                             rm update_config.py
                         """)
-                        
+
                         // Start connector in background with proper detachment
                         remoteExec("""
                             source /usr/share/eiq/aaf-connector/venv/bin/activate
                             nohup connector > ${APP_DIR}/connector.log 2>&1 &
                             sleep 10
                         """)
-                        
+
                         // Wait for connector to be ready
                         remoteExec("""
                             timeout 360 bash -c 'until curl -s http://127.0.0.1:8000/v1/models > /dev/null; do sleep 5; done' || {
@@ -238,7 +239,7 @@ PYTHON_EOF
 }
 JSONEOF
                         """
-                        
+
                         remoteCopy("test_request.json", "${APP_DIR}/test_request.json")
 
                         // Send test request
@@ -248,7 +249,7 @@ JSONEOF
                     } finally {
                         // Always stop connector after test
                         remoteExec("pkill -9 connector || true")
-                        
+
                         // Optionally collect connector logs
                         remoteCopy(
                             "${APP_DIR}/connector.log",
@@ -264,14 +265,14 @@ JSONEOF
             steps {
                 script {
                     sh "mkdir -p logs"
-                    
+
                     sh '''
                         uv add --dev ./deps/optimum_ara-2.0.0.2-py3-none-any.whl
                         uv sync --dev
                     '''
-                    
+
                     def analysisExitCode = 0
-                    
+
                     // Run Ruff lint with JUnit output
                     def ruffLintResult = sh(
                         script: '''
@@ -281,7 +282,7 @@ JSONEOF
                         ''',
                         returnStatus: true
                     )
-                    
+
                     // Run Ruff format check
                     def ruffFormatResult = sh(
                         script: '''
@@ -289,7 +290,7 @@ JSONEOF
                         ''',
                         returnStatus: true
                     )
-                    
+
                     // Run ty type check
                     def tyResult = sh(
                         script: '''
@@ -297,16 +298,16 @@ JSONEOF
                         ''',
                         returnStatus: true
                     )
-                    
+
                     // Generate summary
                     sh '''
                         echo "=== Static Analysis Summary ===" > logs/static-analysis-summary.txt
                         echo "" >> logs/static-analysis-summary.txt
-                        
+
                         echo "Ruff Lint:" >> logs/static-analysis-summary.txt
                         uv run ruff check src/ tests/ --statistics >> logs/static-analysis-summary.txt 2>&1 || true
                         echo "" >> logs/static-analysis-summary.txt
-                        
+
                         echo "Ruff Format:" >> logs/static-analysis-summary.txt
                         if [ -s logs/ruff-format.txt ]; then
                             echo "Files need formatting:" >> logs/static-analysis-summary.txt
@@ -315,17 +316,17 @@ JSONEOF
                             echo "All files properly formatted" >> logs/static-analysis-summary.txt
                         fi
                         echo "" >> logs/static-analysis-summary.txt
-                        
+
                         echo "Type Check (ty):" >> logs/static-analysis-summary.txt
                         cat logs/ty-check.txt >> logs/static-analysis-summary.txt
                     '''
-                    
+
                     // Print summary to console
                     sh "cat logs/static-analysis-summary.txt"
                     sh "git checkout pyproject.toml uv.lock"
-                    
+
                     // FIXME: To be enabled later, when we start enforcing the rules
-                    
+
                     // Determine if we should fail
                     // if (ruffLintResult != 0) {
                     //     echo "WARNING: Ruff lint found issues"
@@ -338,7 +339,7 @@ JSONEOF
                     // if (tyResult != 0) {
                     //     echo "WARNING: ty type check found issues"
                     // }
-                    
+
                     // // Fail the stage if there are issues
                     // if (analysisExitCode != 0) {
                     //     unstable("Static analysis found issues")
@@ -352,17 +353,17 @@ JSONEOF
         always {
             script {
                 sh "rm -f ${SUBPROJECT}_${BUILD_NUMBER}.tar.gz"
-                
+
                 if (params.RUN_EVAL) {
                     sh "cat logs/bfcl_v4_${BUILD_NUMBER}.json || true"
                 }
-                
+
                 // Log configuration
                 echo "Test Configuration:"
                 echo "  Model: ${params.TEST_MODEL_NAME ?: 'qwen2_5-7b (default)'}"
                 echo "  VL Model: ${params.TEST_QWEN_VL_MODEL_NAME ?: 'qwen2_5-vl-3b (default)'}"
             }
-            
+
             archiveArtifacts artifacts: "logs/**", allowEmptyArchive: true
             junit testResults: "logs/pytest_report_${BUILD_NUMBER}.xml", allowEmptyResults: true
             recordIssues(
@@ -371,7 +372,7 @@ JSONEOF
                 enabledForFailure: true
             )
         }
-        
+
         cleanup {
             // Ensure resources are freed even if post fails
             script {
@@ -425,8 +426,19 @@ def collectTestArtifacts() {
         "test-results/tox-result.json": "logs/tox-result_${BUILD_NUMBER}.json",
         "tox-output.log": "logs/tox-output_${BUILD_NUMBER}.log"
     ]
-    
+
     artifacts.each { remote, local ->
         remoteCopy("${APP_DIR}/${remote}", local, true)
+    }
+}
+
+def allowConcurrentBuilds() {
+    // Disable concurrent builds on PRs and abort previous.
+    if (env.CHANGE_ID != null) {
+        properties([disableConcurrentBuilds(abortPrevious: true)])
+        return false
+    } else {
+        properties([])
+        return true
     }
 }
