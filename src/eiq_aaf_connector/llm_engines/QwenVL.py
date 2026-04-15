@@ -13,9 +13,9 @@ import base64
 import json
 import os
 import tempfile
+import platform
 from typing import override
 
-import cv2
 from fastapi import HTTPException, status
 from optimum.ara import (
     AraGenerationConfig,
@@ -36,6 +36,7 @@ from ..models.models import (
     VideoContentPart,
 )
 from .Llm import Llm
+from ..model_utils.video_processing import execute_gst_pipeline
 
 logger = get_logger(__name__)
 
@@ -80,33 +81,71 @@ class QwenVL(Llm):
             ) from e
 
     def preprocess_video(self, input_path: str) -> str:
-        """Convert any video to 8 seconds, 2 FPS, 336x336"""
-        cap = cv2.VideoCapture(input_path)
+        """Convert any video to 8 seconds, 2 FPS, 336x336 using GStreamer VPU"""
 
-        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tmp_file:
-            preprocessed_video_path = tmp_file.name
+        # Use a fixed path so the GStreamer output is not removed after inference
+        preprocessed_video_path = "/tmp/gst_preprocessed.mp4"
+        platform_name = platform.node()
 
-        # Get 16 frames evenly spaced
-        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        frame_indices = [int(i * total_frames / 16) for i in range(16)]
+        pipeline = [
+            'gst-launch-1.0', '-e',
+            'filesrc', f'location={input_path}', '!',
+            'parsebin', '!',
+        ]
 
-        frames = []
-        for idx in frame_indices:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
-            ret, frame = cap.read()
-            if ret:
-                frame = cv2.resize(frame, (336, 336))
-                frames.append(frame)
+        # Platform-specific decoder and encoder
+        decoder = None
+        encoder = None
+        encoder_params = None
 
-        cap.release()
+        if "imx95" in platform_name:
+            decoder = 'v4l2h264dec'
+            encoder = 'v4l2h264enc'
+            # h264_i_frame_period=1 forces all-I-frames (GOP=1) so the encoder
+            # holds no reference frames internally and flushes exactly the frames
+            # it received from identity eos-after=16, preventing extra frames on EOS.
+            encoder_params = 'extra-controls="encode,video_bitrate=2000000,h264_i_frame_period=1"'
+        elif "imx8mp" in platform_name:
+            decoder = 'vpudec'
+            encoder = 'vpuenc_h264'
+            # gop-size=1 forces all-I-frames for the same reason as above.
+            encoder_params = 'bitrate=2000000 gop-size=1'
+        else:
+            # Use OpenCV fallback
+            from ..model_utils.video_processing import opencv_fallback
+            return opencv_fallback(input_path, preprocessed_video_path)
 
-        # Write new video
-        fourcc = cv2.VideoWriter.fourcc(*"mp4v")
-        out = cv2.VideoWriter(preprocessed_video_path, fourcc, 2.0, (336, 336))
-        for frame in frames:
-            out.write(frame)
-        out.release()
+        # Build GStreamer pipeline.
+        # identity eos-after=17 is placed after h264parse so the frame count is
+        # applied to the encoded bitstream. h264parse emits one codec_data (SPS/PPS)
+        # header buffer before the first real video frame, which identity counts as
+        # the first buffer. Setting eos-after=17 therefore passes exactly 16 real
+        # video frames into mp4mux. Placing the limit here (post-encoder) avoids the
+        # encoder DPB drain problem that occurs when eos-after is set pre-encoder,
+        # eliminating the need for a separate trimming pass.
+        pipeline = [
+            'gst-launch-1.0', '-e',
+            'filesrc', f'location={input_path}', '!',
+            'parsebin', '!',
+            decoder, '!',
+            'imxvideoconvert_g2d', '!',
+            'video/x-raw,width=336,height=336', '!',
+            'videorate', '!',
+            'video/x-raw,framerate=2/1', '!',
+            encoder, encoder_params, '!',
+            'h264parse', '!',
+            'identity', 'eos-after=17', '!',
+            'mp4mux', '!',
+            'filesink', f'location={preprocessed_video_path}'
+        ]
 
+        # Execute GStreamer pipeline; fall back to OpenCV result on failure.
+        try:
+            preprocessed_video_path = execute_gst_pipeline(pipeline, platform_name, preprocessed_video_path)
+            logger.info(f"GStreamer preprocessed video saved to: {preprocessed_video_path}")
+        except Exception as e:
+            logger.warning(f"GStreamer pipeline failed unexpectedly, falling back to OpenCV: {e}")
+            preprocessed_video_path = opencv_fallback(input_path, preprocessed_video_path)
         return preprocessed_video_path
 
     def preprocess_image(self, input_path: str) -> str:
@@ -266,6 +305,7 @@ class QwenVL(Llm):
                 )
 
             latest_video = self.preprocess_video(latest_video)
+            logger.info(f"Latest video for inference: {latest_video}")
             conversation[-1]["content"].append(
                 {
                     "type": "video",
