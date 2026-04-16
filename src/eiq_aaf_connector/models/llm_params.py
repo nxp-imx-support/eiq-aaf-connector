@@ -23,21 +23,21 @@ class LLMParams(OverridableBaseModel):
 
     model_config = ConfigDict(validate_assignment=True, frozen=True)
 
-    generate_max_tokens: int = 512
-    seed: int = 42
-    temperature: float = Field(default=0.0, ge=0.0, le=2.0)
-    top_k: int = Field(default=0, ge=0)
-    top_p: float = Field(default=0.0, ge=0.0, le=1.0)
-    repeat_penalty: float = 1.12
-    repeat_last_n: int = 32
-    ngram_penalty: int = 10
-    target_token_post_mcp: int = Field(default=1, ge=0, le=1)
-    target_token_pre_mcp: int = Field(default=1, ge=0, le=1)
-    target_prompt_post_mcp: int = Field(default=1, ge=0, le=1)
-    target_prompt_pre_mcp: int = Field(default=1, ge=0, le=1)
-    is_model_specd: int = 0
-    frequency_penalty: float = 1.12
-    suppress_penalty: float = 100.0
+    generate_max_tokens: int
+    seed: int
+    temperature: float = Field(ge=0.0, le=2.0)
+    top_k: int = Field(ge=0)
+    top_p: float = Field(ge=0.0, le=1.0)
+    repeat_penalty: float
+    repeat_last_n: int
+    ngram_penalty: int
+    target_token_post_mcp: int = Field(ge=0, le=1)
+    target_token_pre_mcp: int = Field(ge=0, le=1)
+    target_prompt_post_mcp: int = Field(ge=0, le=1)
+    target_prompt_pre_mcp: int = Field(ge=0, le=1)
+    is_model_specd: int
+    frequency_penalty: float
+    suppress_penalty: float
 
     @computed_field
     @property

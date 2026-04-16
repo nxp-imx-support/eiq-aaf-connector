@@ -13,7 +13,6 @@ import functools
 
 from eiq_aaf_connector.config.LoggerConfig import get_logger
 from eiq_aaf_connector.config.settings import Settings
-from eiq_aaf_connector.models.models import ServerConfig
 
 logger = get_logger(__name__)
 
@@ -21,19 +20,3 @@ logger = get_logger(__name__)
 @functools.cache
 def get_settings() -> Settings:
     return Settings()
-
-
-@functools.cache
-def get_server_config() -> ServerConfig:
-    settings = get_settings()
-
-    try:
-        with open(settings.server_config_path) as file:
-            json_data = file.read()
-    except FileNotFoundError as e:
-        logger.critical("Server configuration file not found.")
-        raise e
-    else:
-        return ServerConfig.model_validate_json(
-            json_data=json_data,
-        )

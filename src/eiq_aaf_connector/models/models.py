@@ -10,9 +10,11 @@
 #
 
 from abc import ABC
-from typing import Any, Literal, Optional, Union
+from typing import Any, Literal, Optional, Union, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, ValidationError
 
 from ..config.LoggerConfig import get_logger
 from ..models.llm_params import LLMParams, PostprocessingMode
@@ -263,6 +265,21 @@ class ServerConfig(BaseModel):
         description="Semantic cache configuration",
     )
     default_llm_params: LLMParams = Field(
-        default=LLMParams(),
         description="Default parameters for LLM inference (model-agnostic)",
     )
+
+    @classmethod
+    def from_path(cls, path: Path) -> Self:
+        try:
+            with path.open() as file:
+                json_data = file.read()
+        except FileNotFoundError as e:
+            logger.critical(f"Server configuration file not found at {path}: {e}")
+            raise e
+
+        try:
+            return cls.model_validate_json(json_data=json_data)
+        except ValidationError as e:
+            logger.critical(f"Invalid server configuration in {path}: {e}")
+            raise
+

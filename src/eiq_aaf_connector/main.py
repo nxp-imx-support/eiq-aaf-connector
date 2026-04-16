@@ -20,7 +20,7 @@ from fastapi.responses import StreamingResponse
 
 from .benchmark.guidedgen_bench import benchmark_guided_generation
 from .config.LoggerConfig import LoggerConfig, get_logger
-from .dependencies import get_server_config
+from .dependencies import get_settings
 from .model_manager.ModelManager import MMOpStatus, ModelManager
 from .models.llm_params import LLMParamsRequest
 from .models.models import (
@@ -41,7 +41,7 @@ logger = None
 async def lifespan(app: FastAPI):
     global model_manager, logger
 
-    server_config = get_server_config()
+    server_config = get_settings().server_config
     model_manager = ModelManager(server_config)
 
     # Initialize logging early
