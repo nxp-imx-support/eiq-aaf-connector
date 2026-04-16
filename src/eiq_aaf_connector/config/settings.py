@@ -13,7 +13,7 @@ import functools
 from pathlib import Path
 from typing import Self
 
-from pydantic import Field, computed_field, model_validator
+from pydantic import AliasChoices, Field, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ..models.models import ServerConfig
@@ -22,12 +22,15 @@ from ..models.models import ServerConfig
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
-        env_prefix="EIQ_CONNECTOR",
+        env_prefix="EIQ_CONNECTOR_",
     )
 
     dv_tgt_root: Path = Field(
         default=Path("/usr/share/rt-sdk-ara240/"),
         description="Path to ARA SDK root",
+        validation_alias=AliasChoices(
+            "DV_TGT_ROOT",
+        ),
     )
 
     server_config_path: Path = Field(

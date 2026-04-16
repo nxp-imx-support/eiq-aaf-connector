@@ -264,7 +264,7 @@ class ServerConfig(BaseModel):
         default_factory=lambda: SemanticCacheConfig(enabled=False),
         description="Semantic cache configuration",
     )
-    default_llm_params: LLMParams = Field(
+    llm_params: LLMParams = Field(
         description="Default parameters for LLM inference (model-agnostic)",
     )
 

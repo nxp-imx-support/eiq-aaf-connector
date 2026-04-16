@@ -39,7 +39,7 @@ class ModelManager:
         # Get config manager with optional custom config path
         self.server_config = server_config
         available_models = self.server_config.available_models
-        self._llm_params = self.server_config.default_llm_params
+        self._llm_params = self.server_config.llm_params
 
         self.initialize_models(
             available_models=available_models,
