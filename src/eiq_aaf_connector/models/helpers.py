@@ -27,8 +27,11 @@ T = TypeVar("T", bound=BaseModel)
 class OverridableBaseModel(abc.ABC, BaseModel):
     """Base model class that provides override functionality for Pydantic models."""
 
-    def with_overrides(self, overrides: dict[str, str | int | float]) -> Self:
-        return type(self).model_validate(self.model_dump() | overrides)
+    def with_overrides(self, overrides: dict[str, str | int | float] | None) -> Self:
+        if overrides is None:
+            return self
+        else:
+            return type(self).model_validate(self.model_dump() | overrides)
 
     def with_overrides_model(self, overrides_model: Self | None) -> Self:
         """Return a copy of self with overridden attributes from a secondary model of the same type.

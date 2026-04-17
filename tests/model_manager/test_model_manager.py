@@ -55,7 +55,7 @@ class TestModelManagerLoadModel:
             model_tokenizer_path="",
             log_level="",
             available_models=[],
-            default_llm_params=self._llm_params_fixture,
+            llm_params=self._llm_params_fixture,
         )
 
         self.model_manager = ModelManager(mock_server_config)
@@ -78,7 +78,7 @@ class TestModelManagerLoadModel:
         )
 
         result = self.model_manager._ModelManager__load_model( # type: ignore
-            model_config, self._llm_params_fixture
+            model_config,
         )
 
         call_args = self.model_manager.llmFactory.create.call_args  # type: ignore
@@ -91,7 +91,6 @@ class TestModelManagerLoadModel:
         assert params["tokenizer_path"] == "/path/to/tokenizer"
         assert params["max_prompt_size"] == 2047
         assert params["model_type"] == "text"
-        assert params["llm_params"] == self._llm_params_fixture
         assert "server_config" in params
 
         mock_llm.load_model.assert_called_once()
@@ -114,7 +113,7 @@ class TestModelManagerLoadModel:
         )
 
         result = self.model_manager._ModelManager__load_model( # type: ignore
-            model_config, self._llm_params_fixture, mock_background_tasks
+            model_config, mock_background_tasks
         )
 
         call_args = self.model_manager.llmFactory.create.call_args  # type: ignore
@@ -127,7 +126,6 @@ class TestModelManagerLoadModel:
         assert params["tokenizer_path"] == "/path/to/tokenizer"
         assert params["max_prompt_size"] == 2047
         assert params["model_type"] == "text"
-        assert params["llm_params"] == self._llm_params_fixture
         assert "server_config" in params
 
         mock_background_tasks.add_task.assert_called_once_with(mock_llm.load_model)
@@ -149,7 +147,7 @@ class TestModelManagerLoadModel:
         )
 
         result = self.model_manager._ModelManager__load_model( # type: ignore
-            model_config, self._llm_params_fixture
+            model_config,
         )
 
         assert len(self.model_manager.models) == 0
@@ -172,7 +170,7 @@ class TestModelManagerLoadModel:
         )
 
         result = self.model_manager._ModelManager__load_model( # type: ignore
-            model_config, self._llm_params_fixture
+            model_config,
         )
 
         assert self.model_manager.models["test_model"] == new_mock_llm
@@ -195,7 +193,7 @@ class TestModelManagerLoadModel:
         )
 
         result = self.model_manager._ModelManager__load_model( # type: ignore
-            model_config, self._llm_params_fixture
+            model_config,
         )
 
         call_args = self.model_manager.llmFactory.create.call_args  # type: ignore
@@ -208,7 +206,6 @@ class TestModelManagerLoadModel:
         assert params["tokenizer_path"] == ""
         assert params["max_prompt_size"] == 0
         assert params["model_type"] == "text"
-        assert params["llm_params"] == self._llm_params_fixture
 
         assert self.model_manager.models[""] == mock_llm
         assert result == MMOpStatus.SUCCESS
@@ -228,7 +225,7 @@ class TestModelManagerLoadModel:
             max_prompt_size=8888,
         )
 
-        self.model_manager._ModelManager__load_model(model_config, self._llm_params_fixture)  # type: ignore
+        self.model_manager._ModelManager__load_model(model_config)  # type: ignore
 
         call_args = self.model_manager.llmFactory.create.call_args  # type: ignore
         assert call_args[0][0] == "custom_type"
@@ -240,9 +237,8 @@ class TestModelManagerLoadModel:
         assert params["tokenizer_path"] == "/custom/tokenizer/path"
         assert params["max_prompt_size"] == 8888
         assert params["model_type"] == "custom_type"
-        assert params["llm_params"] == self._llm_params_fixture
         assert "server_config" in params
-        assert len(params) == 9
+        assert len(params) == 8
 
     def test_load_model_background_tasks_none_explicitly(self):
         """Test model loading with explicitly None background tasks"""
@@ -259,7 +255,7 @@ class TestModelManagerLoadModel:
         )
 
         result = self.model_manager._ModelManager__load_model( # type: ignore
-            model_config, self._llm_params_fixture, None
+            model_config, None
         )
 
         mock_llm.load_model.assert_called_once()
@@ -280,7 +276,7 @@ class TestModelManagerInitialization:
             log_level=log_level,
             available_models=available_models,
             model_tokenizer_path="",
-            default_llm_params=llm_params,
+            llm_params=llm_params,
         )
 
     def test_init_with_no_models(self, llm_params: LLMParams):

@@ -100,7 +100,8 @@ class ChatRequest(BaseModel):
     tools: Optional[list[Tool]] = None
     stream: Optional[bool] = False
 
-    llm_params: LLMParams | None = None
+    llm_params: dict[str, Any] | None = None
+    # llm_params: LLMParams | None = None
 
     post_processing_strategy: PostprocessingMode | None = Field(
         default=None,

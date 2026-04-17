@@ -56,11 +56,11 @@ class QwenVL(Llm):
         """Load the HuggingFace model and set up generation config."""
         try:
             if self.model_type == "qwen_vl_video":
-                self.model = AraQwen2_5_VLForConditionalGeneration.from_pretrained(self.model_path) 
+                self.model = AraQwen2_5_VLForConditionalGeneration.from_pretrained(self.model_path)
             elif self.model_type == "qwen_vl_image":
                 self.model = AraQwen2_5_ImageForConditionalGeneration.from_pretrained(self.model_path)
             self.processor = QwenVLProcessor()
-            self.ImageProcessor = AutoProcessor.from_pretrained("Qwen/Qwen2.5-VL-3B-Instruct") 
+            self.ImageProcessor = AutoProcessor.from_pretrained("Qwen/Qwen2.5-VL-3B-Instruct")
             self.VisionProcessor = process_vision_info
 
             self.generation_config = AraGenerationConfig.from_pretrained(self.model_path)

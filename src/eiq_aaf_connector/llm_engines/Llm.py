@@ -58,7 +58,6 @@ class Llm(ABC):
         model_description: str,
         max_prompt_size: int,
         server_config: ServerConfig,
-        llm_params: LLMParams,
         tool_calling: str = "no",
         llm_path: str = "",
         tokenizer_path: str = "",
@@ -70,7 +69,6 @@ class Llm(ABC):
             model_name: Name of the model.
             model_description: Description of the model.
             max_prompt_size: Max length of prompt in tokens.
-            llm_params: LLM parameters to be used as default.
             tool_calling: Whether to be able to call tools.
             llm_path: Path to language model.
             tokenizer_path: Path to tokenizer model.
@@ -90,7 +88,6 @@ class Llm(ABC):
         self._description = model_description
         self.set_tool_parser(tool_calling)
         self.max_prompt_size = max_prompt_size
-        self._llm_params: LLMParams = llm_params
         self._ready = False
         self.model: Optional[AraModelForCausalLM] = None
         self._model_generation_config = AraGenerationConfig.from_pretrained(self.model_path)
@@ -100,10 +97,6 @@ class Llm(ABC):
 
         #For QwenVL image or video temp files tracking
         self.temp_files = []
-
-    @property
-    def llm_params(self) -> LLMParams:
-        return self._llm_params
 
     def set_tool_parser(self, tool_calling: str):
         tool_parser_factory = ToolParserFactory()
@@ -133,14 +126,6 @@ class Llm(ABC):
         except Exception as e:
             logger.error(f"Failed to unload model {self.name}: {e}")
             return False
-
-    def _update_generation_config(self):
-        """Update generation config based on current llmParams."""
-        if self._model_generation_config:
-            self._model_generation_config.temperature = self._llm_params.temperature
-            self._model_generation_config.top_k = self._llm_params.top_k
-            self._model_generation_config.top_p = self._llm_params.top_p
-            self._model_generation_config.do_sample = self._llm_params.do_sample
 
     def _ara_generation_config_with_overrides(
         self, llm_params: LLMParams
@@ -300,7 +285,7 @@ class Llm(ABC):
             if thread_exception is not None:
                 raise thread_exception
 
-    def get_full_response(self, request: ChatRequest) -> ChatResponse:
+    def get_full_response(self, request: ChatRequest, llm_params: LLMParams) -> ChatResponse:
         """
         Generate a complete response for the given chat request.
 
@@ -319,19 +304,14 @@ class Llm(ABC):
 
         inputs, tools_schema = self.prepare_input(request)
 
-        logger.debug(f"Request parameters: {request.llm_params}")
-        logger.debug(f"Default parameters overriden by request parameters: {self._llm_params.with_overrides_model(overrides_model=request.llm_params)}")
+        logger.debug(f"Request parameters: {llm_params}")
 
         # Generate full response
         response = "".join(
             self.response_generator(
                 inputs=inputs,
                 generation_config=self._ara_generation_config_with_overrides(
-                    llm_params=self._llm_params.with_overrides_model(
-                        overrides_model=request.llm_params,
-                    ).with_postprocessing_mode(
-                        mode=request.post_processing_strategy
-                    )
+                    llm_params=llm_params
                 ),
                 tools_schema=tools_schema,
             )
@@ -355,7 +335,7 @@ class Llm(ABC):
             ),
         )
 
-    def get_response_stream(self, request: ChatRequest) -> Generator[str, Any, None]:
+    def get_response_stream(self, request: ChatRequest, llm_params: LLMParams) -> Generator[str, Any, None]:
         """
         Generate a streaming response for the given chat request.
 
@@ -405,7 +385,7 @@ class Llm(ABC):
             logger.warning("""Per-token streaming is not supported for Non-Native Tool parsers. Full response will be streamed in a single chunk.
                               To get full streaming functionality, either disable tool calling for this model or use one which supports Native Tool Parsing.
                            """)
-            response = self.get_full_response(request)
+            response = self.get_full_response(request, llm_params)
             response = response.choices[0].message
 
             if response.content == "":
@@ -460,11 +440,7 @@ class Llm(ABC):
         response_generator = self.response_generator(
             inputs=token_ids,
             generation_config=self._ara_generation_config_with_overrides(
-                llm_params=self._llm_params.with_overrides_model(
-                    overrides_model=request.llm_params,
-                ).with_postprocessing_mode(
-                    mode=request.post_processing_strategy
-                )
+                llm_params=llm_params
             ),
             tools_schema=tools_schema,
         )
@@ -552,27 +528,12 @@ class Llm(ABC):
 
         return stats
 
-    def update_params(self, request: LLMParamsRequest) -> int:
-        if request.post_processing_strategy:
-            self._llm_params = self._llm_params.with_postprocessing_mode(
-                mode=request.post_processing_strategy
-            )
-        elif request.params:
-            try:
-                self._llm_params = self._llm_params.with_overrides_model(
-                    overrides_model=LLMParams(**request.params)
-                )
-            except Exception as e:
-                logger.error(e)
-                raise ValueError("Invalid LLMParamsRequest: Invalid params provided")
-        else:
-            raise ValueError(
-                "Invalid LLMParamsRequest: No post-processing strategy or params provided"
-            )
-
-        self._update_generation_config()
-
-        return 0
+    def update_generation_config(self, llm_params: LLMParams) -> None:
+        if self._model_generation_config:
+            self._model_generation_config.temperature = llm_params.temperature
+            self._model_generation_config.top_k = llm_params.top_k
+            self._model_generation_config.top_p = llm_params.top_p
+            self._model_generation_config.do_sample = llm_params.do_sample
 
     @property
     def ready(self) -> bool:

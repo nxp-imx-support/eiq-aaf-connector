@@ -16,7 +16,6 @@ from fastapi import BackgroundTasks
 from ..config.LoggerConfig import get_logger
 from ..llm_engines import Llm, LlmFactory
 from ..models.models import LlmConfig, ServerConfig
-from ..models.llm_params import LLMParams
 
 logger = get_logger(__name__)
 
@@ -39,17 +38,15 @@ class ModelManager:
         # Get config manager with optional custom config path
         self.server_config = server_config
         available_models = self.server_config.available_models
-        self._llm_params = self.server_config.llm_params
 
         self.initialize_models(
             available_models=available_models,
-            llm_params=self._llm_params,
         )
 
-    def initialize_models(self, available_models: list[LlmConfig], llm_params: LLMParams):
+    def initialize_models(self, available_models: list[LlmConfig]):
         for model_config in available_models:
             if model_config.enabled:
-                ret = self.__load_model(model_config, llm_params=llm_params)
+                ret = self.__load_model(model_config)
                 if ret != MMOpStatus.SUCCESS:
                     logger.error(f"Couldn't load model {model_config.name}")
 
@@ -59,7 +56,6 @@ class ModelManager:
         if not model_config.name in self.models:
             return self.__load_model(
                 model_config=model_config,
-                llm_params=self._llm_params,
                 background_tasks=background_tasks,
             )
         else:
@@ -80,7 +76,7 @@ class ModelManager:
         except KeyError:
             return MMOpStatus.MODEL_NOT_FOUND
 
-    def __load_model(self, model_config: LlmConfig, llm_params: LLMParams, background_tasks: BackgroundTasks | None = None):
+    def __load_model(self, model_config: LlmConfig, background_tasks: BackgroundTasks | None = None):
         params = {
             "model_name": model_config.name,
             "model_description": model_config.description,
@@ -91,7 +87,6 @@ class ModelManager:
             # The intention of this is to let the model class know what type is the model to load (for Qwen VL class to Image or Video)
             "server_config": self.server_config,
             "model_type": model_config.type,
-            "llm_params": llm_params,
         }
 
         logger.info(f"Loading Model as {model_config}")

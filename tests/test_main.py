@@ -317,7 +317,7 @@ def test_completion_params_success(client, load_model):
             "generate_max_tokens": 1,
         },
     )
-    assert response.status_code == status.HTTP_200_OK
+    assert response.status_code == status.HTTP_200_OK, response.json()
     assert response.json()["id"]
     assert response.json()["choices"][0]["message"]["content"]
 
@@ -1589,7 +1589,7 @@ def test_semantic_cache_config_update_invalid_threshold(client):
         },
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
-    assert "similarity_threshold" in str(response.json()["detail"]).lower()
+    assert "similarity_threshold" in str(response.json()["errors"]).lower()
 
 
 def test_semantic_cache_config_update_invalid_metric(client):
@@ -1607,7 +1607,7 @@ def test_semantic_cache_config_update_invalid_metric(client):
         },
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
-    assert "similarity_metric" in str(response.json()["detail"]).lower()
+    assert "similarity_metric" in str(response.json()["errors"]).lower()
 
 
 def test_semantic_cache_clear_when_disabled(client):

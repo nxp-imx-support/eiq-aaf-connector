@@ -15,8 +15,10 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Optional
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Response, status
-from fastapi.responses import StreamingResponse
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import ValidationError
 
 from .benchmark.guidedgen_bench import benchmark_guided_generation
 from .config.LoggerConfig import LoggerConfig, get_logger
@@ -37,6 +39,7 @@ from .semantic_caching.cache_orchestrator import semantic_cache_orchestrator
 model_manager: ModelManager | None = None
 logger = None
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global model_manager, logger
@@ -49,9 +52,7 @@ async def lifespan(app: FastAPI):
     LoggerConfig.set_level(server_config.log_level)
     logger = get_logger(__name__)
 
-    logger.debug(
-        "FastAPI startup"
-    )
+    logger.debug("FastAPI startup")
 
     # Initialize semantic cache from server config
     if server_config.semantic_cache:
@@ -61,13 +62,28 @@ async def lifespan(app: FastAPI):
         semantic_cache_orchestrator.initialize(SemanticCacheConfig(enabled=False))
 
     yield
-    logger.debug(
-        "FastAPI shutdown"
-    )
+    logger.debug("FastAPI shutdown")
 
-app = FastAPI(
-    title="NXP Agentic Framework OpenAI-compatible Connector",
-    lifespan=lifespan
+
+app = FastAPI(title="NXP Agentic Framework OpenAI-compatible Connector", lifespan=lifespan)
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_exception_handler(request: Request, exc: RequestValidationError):
+    """Handle request validation errors with detailed error information."""
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={
+            "detail": "Request validation failed",
+            "errors": [
+                {
+                    "field": " -> ".join(str(loc) for loc in error["loc"]),
+                    "message": error["msg"],
+                    # "input": error.get("input"),
+                }
+                for error in exc.errors()
+            ],
+        },
     )
 
 
@@ -150,6 +166,18 @@ async def chat_completions(req: ChatRequest):
             detail="Model is loading. Try again later.",
         )
 
+    try:
+        llm_params = get_settings().server_config.llm_params.with_overrides(
+            overrides=req.llm_params,
+        ).with_postprocessing_mode(
+            mode=req.post_processing_strategy,
+        )
+    except ValidationError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e),
+        ) from e
+
     # Attempt to get cached response (in case cache is enabled)
     cached_response = None
     if model.supports_semantic_cache:
@@ -167,10 +195,16 @@ async def chat_completions(req: ChatRequest):
     try:
         if req.stream:
             # If streaming is requested, return a streaming response
-            return StreamingResponse(model.get_response_stream(req), media_type="text/event-stream")
+            return StreamingResponse(
+                content=model.get_response_stream(
+                    request=req,
+                    llm_params=llm_params,
+                ),
+                media_type="text/event-stream",
+            )
         else:
             inference_start = time.time()
-            response = model.get_full_response(req)
+            response = model.get_full_response(req, llm_params=llm_params)
             inference_time = (time.time() - inference_start) * 1000
             total_latency = (time.time() - start_time) * 1000
 
@@ -218,30 +252,58 @@ async def display_metrics(model_name: str):
 
 @app.post("/params")
 async def update_model_params(req: LLMParamsRequest):
-
     try:
         model = model_manager.models[req.model_name]
-        if model.update_params(req) != 0:
-            raise ValueError("Failed to update model parameters")
-    except KeyError:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Model not found.")
+    except KeyError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Model not found.",
+        ) from e
+
+    try:
+        # Override default LLM parameters with request-specific ones
+        llm_params = get_settings().server_config.llm_params.with_overrides(
+            overrides=req.params,
+        ).with_postprocessing_mode(
+            mode=req.post_processing_strategy,
+        )
+    except ValidationError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e),
+        ) from e
+
+    try:
+        # Update default application state with new LLM parameters
+        get_settings().server_config.llm_params = llm_params
+
+        model.update_generation_config(
+            llm_params=llm_params,
+        )
     except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e),
+        ) from e
+    except Exception as e:
+        raise ValueError("Invalid LLMParamsRequest: Invalid params provided") from e
 
 
 @app.get("/params/{model_name}")
 async def get_model_params(model_name: str):
-
     try:
         model = model_manager.models[model_name]
-    except KeyError:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
-                            detail="Model not found.")
+    except KeyError as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Model not found.",
+        ) from e
 
-    params = model.llm_params.model_dump()
-    params["max_prompt_size"] = model.max_prompt_size
-
-    return params
+    return {
+        "llm_params": get_settings().server_config.llm_params.model_dump(),
+        "generation_config": model._model_generation_config.to_json_string() if model._model_generation_config else {},
+        "max_prompt_size": model.max_prompt_size,
+    }
 
 
 @app.post("/bench/guided_gen_perf")
