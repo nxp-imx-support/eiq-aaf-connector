@@ -3,7 +3,7 @@ import pytest
 from src.eiq_aaf_connector.models.helpers import OverridableBaseModel
 
 
-class TestOverridableModel(OverridableBaseModel):
+class OverridableModel(OverridableBaseModel):
     a: int = 0
     b: int = 0
     c: int
@@ -49,8 +49,8 @@ def test_model_overrides_parametrized(
     override_data: dict | None,
     expected_output: dict,
 ):
-    model_a = TestOverridableModel(**base_data)
-    model_b = TestOverridableModel(**override_data) if override_data is not None else None
+    model_a = OverridableModel(**base_data)
+    model_b = OverridableModel(**override_data) if override_data is not None else None
 
     result = model_a.with_overrides_model(model_b)
 
@@ -59,8 +59,8 @@ def test_model_overrides_parametrized(
 
 def test_overridable_base_model_immutability():
     """Test that overriding creates a new instance, not modifying the original"""
-    base = TestOverridableModel(a=1, b=2, c=3)
-    override = TestOverridableModel(a=999, c=3)
+    base = OverridableModel(a=1, b=2, c=3)
+    override = OverridableModel(a=999, c=3)
 
     result = base.with_overrides_model(override)
 
