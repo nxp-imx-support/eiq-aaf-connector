@@ -36,6 +36,7 @@ The default path of the file is `/usr/share/eiq/aaf_connector/server_config.json
 | `log_level` | string | Yes | `"INFO"` | Controls server log verbosity | `"DEBUG"`, `"INFO"`, `"WARNING"`, `"ERROR"` |
 | `model_config_path` | string | Yes | - | Template path for model config files (use `{}` for model name) | `/usr/share/llm/{}/` |
 | `model_tokenizer_path` | string | Yes | - | Template path for model tokenizer files (use `{}` for model name) | `"/usr/share/llm/{}/tokenizer"` |
+| `llm_params` | dict | Yes | - | Generation parameters for LLM inference | See LLM Parameters below |
 | `available_models` | array | Yes | - | List of available language models | See Model Parameters below |
 | `semantic_cache` | array | No | - | Controls semantic prompt caching | See Semantic Cache Parameters below |
 
@@ -43,6 +44,28 @@ Notes:
 1. To capture requests and responses to the /v1/chat/completions endpoint, use DEBUG as the log level. Then, when sending a completion request, the server will log the latest full request and response JSONs to the latest_response.json file in the root of the project. This can be used for analysis and to easily reproduce issues.
 2. Assuming the models are all kept in storage using the same folder structure, the model_config_path and model_tokenizer_path parameters can be used to provide the default template, allowing users to skip the values in the JSON config for each model.The model name will be used to fill in the {} placeholder in the paths.
 3. Multiple models can be enabled and loaded at the same time. The client must specify which model to use in the request. Make sure the ARA2 model has enough memory to load all enabled models.
+
+
+The LLM generation parameters are as follows:
+
+| Parameter | Type | Required | Default | Description | Valid Values | Example |
+|-----------|------|----------|---------|-------------|--------------|---------|
+| `generate_max_tokens` | integer | Yes | `512` | Maximum number of tokens to generate in the response | Any integer | `512` |
+| `seed` | integer | Yes | `42` | Random seed for reproducible generation | Any integer | `42` |
+| `temperature` | float | Yes | `0.0` | Controls randomness in token selection. Lower values make output more deterministic | 0.0 - 2.0 | `0.0` |
+| `top_k` | integer | Yes | `0` | Limits sampling to top K most likely tokens. 0 disables top-k filtering | ≥ 0 | `0` |
+| `top_p` | float | Yes | `0.0` | Nucleus sampling threshold. 0.0 disables top-p filtering | 0.0 - 1.0 | `0.0` |
+| `repeat_penalty` | float | Yes | `1.12` | Penalty applied to repeated tokens to reduce repetition | Any float | `1.12` |
+| `repeat_last_n` | integer | Yes | `32` | Number of previous tokens to consider for repeat penalty | Any integer | `32` |
+| `ngram_penalty` | integer | Yes | `10` | Penalty for repeated n-grams to prevent repetitive patterns | Any integer | `10` |
+| `target_token_post_mcp` | integer | Yes | `1` | Target token count after MCP processing | `0`, `1` | `1` |
+| `target_token_pre_mcp` | integer | Yes | `1` | Target token count before MCP processing | `0`, `1` | `1` |
+| `target_prompt_post_mcp` | integer | Yes | `1` | Target prompt count after MCP processing | `0`, `1` | `1` |
+| `target_prompt_pre_mcp` | integer | Yes | `1` | Target prompt count before MCP processing | `0`, `1` | `1` |
+| `is_model_specd` | integer | Yes | `0` | Flag indicating if model-specific parameters are enabled | Any integer | `0` |
+| `frequency_penalty` | float | Yes | `1.12` | Penalty applied based on token frequency in the generated text | Any float | `1.12` |
+| `suppress_penalty` | float | Yes | `100.0` | Penalty value used to suppress specific tokens during generation | Any float | `100.0` |
+
 
 The model configuration parameters are as follows:
 
@@ -84,6 +107,24 @@ Notes:
     "log_level": "INFO",
     "model_config_path": "/usr/share/llm/{}/",
     "model_tokenizer_path": "/usr/share/llm/{}/tokenizer",
+
+    "llm_params": {
+        "generate_max_tokens": 512,
+        "seed": 42,
+        "temperature": 0.0,
+        "top_k": 0,
+        "top_p": 0.0,
+        "repeat_penalty": 1.12,
+        "repeat_last_n": 32,
+        "ngram_penalty": 10,
+        "target_token_post_mcp": 1,
+        "target_token_pre_mcp": 1,
+        "target_prompt_post_mcp": 1,
+        "target_prompt_pre_mcp": 1,
+        "is_model_specd": 0,
+        "frequency_penalty": 1.12,
+        "suppress_penalty": 100.0
+    },
 
     "available_models": [
         {
