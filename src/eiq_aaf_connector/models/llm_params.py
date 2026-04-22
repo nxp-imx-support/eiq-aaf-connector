@@ -31,11 +31,6 @@ class LLMParams(OverridableBaseModel):
     repeat_penalty: float
     repeat_last_n: int
     ngram_penalty: int
-    target_token_post_mcp: int = Field(ge=0, le=1)
-    target_token_pre_mcp: int = Field(ge=0, le=1)
-    target_prompt_post_mcp: int = Field(ge=0, le=1)
-    target_prompt_pre_mcp: int = Field(ge=0, le=1)
-    is_model_specd: int
     frequency_penalty: float
     suppress_penalty: float
 

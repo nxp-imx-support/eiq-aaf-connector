@@ -24,11 +24,6 @@
         "repeat_penalty": 1.12,
         "repeat_last_n": 32,
         "ngram_penalty": 10,
-        "target_token_post_mcp": 1,
-        "target_token_pre_mcp": 1,
-        "target_prompt_post_mcp": 1,
-        "target_prompt_pre_mcp": 1,
-        "is_model_specd": 0,
         "frequency_penalty": 1.12,
         "suppress_penalty": 100.0
     },

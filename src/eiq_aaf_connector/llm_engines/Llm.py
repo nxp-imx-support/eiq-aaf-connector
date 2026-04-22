@@ -26,10 +26,7 @@ from transformers.generation.streamers import TextIteratorStreamer
 from transformers.models.auto.tokenization_auto import AutoTokenizer
 
 from ..config.LoggerConfig import get_logger
-from ..models.llm_params import (
-    LLMParams,
-    LLMParamsRequest,
-)
+from ..models.llm_params import LLMParams
 from ..models.models import (
     ChatMessage,
     ChatMessageFunction,

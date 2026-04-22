@@ -115,11 +115,6 @@ The LLM generation parameters are as follows:
 | `repeat_penalty` | float | Yes | `1.12` | Penalty applied to repeated tokens to reduce repetition | Any float | `1.12` |
 | `repeat_last_n` | integer | Yes | `32` | Number of previous tokens to consider for repeat penalty | Any integer | `32` |
 | `ngram_penalty` | integer | Yes | `10` | Penalty for repeated n-grams to prevent repetitive patterns | Any integer | `10` |
-| `target_token_post_mcp` | integer | Yes | `1` | Target token count after MCP processing | `0`, `1` | `1` |
-| `target_token_pre_mcp` | integer | Yes | `1` | Target token count before MCP processing | `0`, `1` | `1` |
-| `target_prompt_post_mcp` | integer | Yes | `1` | Target prompt count after MCP processing | `0`, `1` | `1` |
-| `target_prompt_pre_mcp` | integer | Yes | `1` | Target prompt count before MCP processing | `0`, `1` | `1` |
-| `is_model_specd` | integer | Yes | `0` | Flag indicating if model-specific parameters are enabled | Any integer | `0` |
 | `frequency_penalty` | float | Yes | `1.12` | Penalty applied based on token frequency in the generated text | Any float | `1.12` |
 | `suppress_penalty` | float | Yes | `100.0` | Penalty value used to suppress specific tokens during generation | Any float | `100.0` |
 
