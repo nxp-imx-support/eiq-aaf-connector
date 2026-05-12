@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+
+source /usr/share/eiq/aaf-connector/venv/bin/activate
+connector "$@"

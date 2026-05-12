@@ -1,0 +1,117 @@
+[project]
+name = "eiq-aaf-connector"
+version = "2.0.0"
+description = "eIQ AAF Connector - REST-based server for LLM inference on ARA devices"
+readme = "README.md"
+authors = [
+    { name = "Magdalena Bellayova", email = "magdalena.bellayova@nxp.com" },
+    { name = "Richard Gajdosik", email = "richard.gajdosik@nxp.com" },
+    { name = "Emanuel Ionescu", email = "emanuel.ionescu@nxp.com" },
+    { name = "Sebastian Lutan", email = "sebastian.lutan@nxp.com" },
+    { name = "Elena Popa", email = "elena.popa@nxp.com" },
+    { name = "Rares Rascanu", email = "rares.rascanu@nxp.com" },
+    { name = "Leonard Sfetcu", email = "leonardflorin.sfetcu@nxp.com" },
+    { name = "Andrei Simescu", email = "andrei.simescu@nxp.com" },
+    { name = "Octavian-Tiberiu Sirbu", email = "octavian-tiberiu.sirbu@nxp.com" },
+    { name = "Ionut Vicovan", email = "ionut.vicovan@nxp.com" },
+    { name = "Zdenek Zadera", email = "zdenek.zadera@nxp.com" },
+    { name = "Hadi Al Zein", email = "hadi.alzein@nxp.com" },
+    { name = "Hiram Rayo Torres Rodriguez", email = "hiram.rayotorresrodriguez@nxp.com" },
+    { name = "Nick van de Waterlaat", email = "nick.vande.waterlaat@nxp.com" },
+    { name = "Alberto Alvarez", email = "alberto.alvarez@nxp.com" },
+    { name = "Juan Jorge Mendoza", email = "juanjorge.mendoza@nxp.com" },
+]
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115.12",
+    "regex==2026.2.28",
+    "transformers>=4.55.4",
+    "jinja2==3.1.6",
+    "uvicorn>=0.34.2",
+    "outlines-core>=0.2.13",
+    "torch==2.6.0",
+    "pillow==12.1.1",
+    "qwen-vl-utils>=0.0.11",
+    "torchvision>=0.21.0",
+    "opencv-python>=4.12.0.88",
+    "soundfile>=0.13.1",
+    "librosa>=0.11.0",
+    "optimum-ara>=2.0",
+    "sentence-transformers>=5.2.0",
+    "pydantic-settings>=2.13.1",
+]
+
+[tool.pytest.ini_options]
+addopts = "-s -v"
+testpaths = ["tests"]
+pythonpath = ["src"]
+env_files = [".env"]
+
+[tool.uv]
+package = true
+
+[tool.uv.sources]
+optimum-ara = { path = "/usr/share/python-wheels/optimum_ara-2.0.0.2-py3-none-any.whl" }
+
+# =============================================================================
+# RUFF - Linting & Formatting
+# =============================================================================
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+exclude = ["local_cache", "build", ".tox", ".venv", "__pycache__"]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "F",   # pyflakes
+    "W",   # pycodestyle warnings
+    "I",   # isort (import sorting)
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "UP",  # pyupgrade
+    "SIM", # flake8-simplify
+]
+ignore = [
+    "PLR0913", # too many arguments
+    "PLR2004", # magic value comparison
+]
+fixable = ["ALL"]
+unfixable = []
+
+[tool.ruff.lint.isort]
+known-first-party = ["eiq_aaf_connector"]
+force-single-line = false
+combine-as-imports = true
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+docstring-code-format = true
+
+# =============================================================================
+# TY - Type Checking
+# =============================================================================
+[tool.ty.src]
+include = ["src", "tests"]
+exclude = ["local_cache/", "build/", ".tox/"]
+
+[dependency-groups]
+dev = [
+    "autoflake>=2.3.1",
+    "httpx>=0.28.1",
+    "isort>=7.0.0",
+    "pytest-dependency>=0.6.0",
+    "pytest-dotenv>=0.5.2",
+    "pytest-rerunfailures>=15.1",
+    "pytest>=9",
+    "ruff>=0.15.1",
+    "tox-uv>=1.29.0",
+    "tox>=4.32.0",
+    "ty>=0.0.17",
+]
+
+[project.scripts]
+connector = "eiq_aaf_connector:main"

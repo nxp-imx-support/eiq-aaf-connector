@@ -1,0 +1,24 @@
+**/__pycache__/
+.pytest_cache/
+.vscode/
+local_cache/
+
+.env
+
+latest_response.json
+utils/
+*.egg-info
+
+junit-*
+build/
+dist/
+.tox/
+
+# Debian Package and build artifacts
+build/
+package/debian/eiq-aaf-connector/
+package/debian/.debhelper/
+package/debian/files
+package/debian/debhelper-build-stamp
+package/debian/*.debhelper.log
+package/debian/*.substvars
