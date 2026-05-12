@@ -218,6 +218,7 @@ class TestModelManagerLoadModel:
             llm_path="/custom/llm/path",
             tokenizer_path="/custom/tokenizer/path",
             max_prompt_size=8888,
+            ara_endpoint=0
         )
 
         self.model_manager._ModelManager__load_model(model_config)  # type: ignore
@@ -233,7 +234,7 @@ class TestModelManagerLoadModel:
         assert params["max_prompt_size"] == 8888
         assert params["model_type"] == "custom_type"
         assert "server_config" in params
-        assert len(params) == 8
+        assert len(params) == 9
 
     def test_load_model_background_tasks_none_explicitly(self):
         """Test model loading with explicitly None background tasks"""

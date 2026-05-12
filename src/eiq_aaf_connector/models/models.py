@@ -208,6 +208,8 @@ class LlmConfig(BaseModel):
     # Default value is the one for the Qwen2.5 model.
     max_prompt_size: int = 2047
 
+    ara_endpoint: int | None = None
+
 
 class SemanticCacheConfig(BaseModel):
     """Configuration for semantic caching."""
@@ -284,3 +286,32 @@ class ServerConfig(BaseModel):
             logger.critical(f"Invalid server configuration in {path}: {e}")
             raise
 
+class DeviceModelInfo(BaseModel):
+    """Information about a model loaded on a device."""
+    name: str
+    type: str
+    ready: bool
+
+
+class DeviceMemoryInfo(BaseModel):
+    """Memory statistics for an ARA device."""
+    total_bytes: int
+    used_bytes: int
+    free_bytes: int
+    total_human: str
+    used_human: str
+    free_human: str
+    utilization_percent: float
+
+
+class AraDeviceInfo(BaseModel):
+    """Information about a single ARA device/endpoint."""
+    device_id: int
+    memory: Optional[DeviceMemoryInfo] = None
+    loaded_models: list[DeviceModelInfo] = Field(default_factory=list)
+
+
+class DevicesResponse(BaseModel):
+    """Response for the /v1/devices endpoint."""
+    device_count: int
+    devices: list[AraDeviceInfo]

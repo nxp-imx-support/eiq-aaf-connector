@@ -25,10 +25,15 @@ from .config.LoggerConfig import LoggerConfig, get_logger
 from .dependencies import get_settings
 from .model_manager.ModelManager import MMOpStatus, ModelManager
 from .models.llm_params import LLMParamsRequest
+from .ara_endpoints import get_devices_info
 from .models.models import (
+    AraDeviceInfo,
     CacheFileRequest,
     ChatRequest,
     ChatResponse,
+    DeviceMemoryInfo,
+    DeviceModelInfo,
+    DevicesResponse,
     LlmConfig,
     ModelInfo,
     SemanticCacheConfig,
@@ -45,14 +50,15 @@ async def lifespan(app: FastAPI):
     global model_manager, logger
 
     server_config = get_settings().server_config
-    model_manager = ModelManager(server_config)
-
-    # Initialize logging early
+   
+   # Initialize logging early
     LoggerConfig.initialize()
     LoggerConfig.set_level(server_config.log_level)
     logger = get_logger(__name__)
-
+    
     logger.debug("FastAPI startup")
+
+    model_manager = ModelManager(server_config)
 
     # Initialize semantic cache from server config
     if server_config.semantic_cache:
@@ -469,3 +475,16 @@ async def delete_cache_entry(entry_id: int):
         )
 
     return {"detail": f"Cache entry {entry_id} deleted successfully"}
+
+
+@app.get("/v1/devices", response_model=DevicesResponse)
+async def list_devices():
+    """
+    List available ARA devices with memory statistics and loaded models.
+    
+    Returns information about each ARA device/endpoint including:
+    - Device ID
+    - Memory statistics (total, used, free)
+    - List of models currently loaded on the device
+    """
+    return get_devices_info(model_manager)

@@ -87,6 +87,7 @@ class ModelManager:
             # The intention of this is to let the model class know what type is the model to load (for Qwen VL class to Image or Video)
             "server_config": self.server_config,
             "model_type": model_config.type,
+            "ara_endpoint": model_config.ara_endpoint
         }
 
         logger.info(f"Loading Model as {model_config}")

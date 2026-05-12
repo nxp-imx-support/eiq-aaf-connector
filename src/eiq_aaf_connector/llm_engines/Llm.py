@@ -58,7 +58,8 @@ class Llm(ABC):
         tool_calling: str = "no",
         llm_path: str = "",
         tokenizer_path: str = "",
-        model_type: str = ""
+        model_type: str = "",
+        ara_endpoint: int | None = None,
     ):
         """Initializes LLM interface object.
 
@@ -91,6 +92,7 @@ class Llm(ABC):
         self.custom_logits_processor = None
         self.model_type = model_type
         self.supports_semantic_cache = False
+        self.ara_endpoint = ara_endpoint
 
         #For QwenVL image or video temp files tracking
         self.temp_files = []

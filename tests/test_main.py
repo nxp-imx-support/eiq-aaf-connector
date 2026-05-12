@@ -2106,3 +2106,179 @@ def test_semantic_cache_multi_step_tool_execution(client, load_model):
         cached_entry["response"]["message"]["tool_calls"][0]["function"]["name"]
         == "convert_temperature"
     )
+
+###################################################################################################
+###################################### DEVICES ENDPOINT ###########################################
+###################################################################################################
+
+
+def test_devices_endpoint_success(client):
+    """Test that GET /v1/devices returns successfully."""
+    response = client.get("/v1/devices")
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()
+
+
+def test_devices_response_structure(client):
+    """Test that /v1/devices response has correct structure."""
+    response = client.get("/v1/devices")
+    assert response.status_code == status.HTTP_200_OK
+
+    data = response.json()
+    assert "device_count" in data
+    assert "devices" in data
+    assert isinstance(data["device_count"], int)
+    assert isinstance(data["devices"], list)
+    assert data["device_count"] == len(data["devices"])
+
+
+def test_devices_memory_info_structure(client):
+    """Test that each device has correct memory info structure."""
+    response = client.get("/v1/devices")
+    assert response.status_code == status.HTTP_200_OK
+
+    data = response.json()
+    assert data["device_count"] > 0, "Expected at least one ARA device"
+
+    for device in data["devices"]:
+        # Check device has required fields
+        assert "device_id" in device
+        assert "memory" in device
+        assert "loaded_models" in device
+
+        # Check memory info structure
+        memory = device["memory"]
+        assert "total_bytes" in memory
+        assert "used_bytes" in memory
+        assert "free_bytes" in memory
+        assert "total_human" in memory
+        assert "used_human" in memory
+        assert "free_human" in memory
+        assert "utilization_percent" in memory
+
+        # Check memory values are valid
+        assert isinstance(memory["total_bytes"], int)
+        assert isinstance(memory["used_bytes"], int)
+        assert isinstance(memory["free_bytes"], int)
+        assert isinstance(memory["utilization_percent"], (int, float))
+        assert 0 <= memory["utilization_percent"] <= 100
+
+        # Check loaded_models is a list
+        assert isinstance(device["loaded_models"], list)
+
+
+def test_devices_memory_consistency(client):
+    """Test that memory values are consistent (used + free = total)."""
+    response = client.get("/v1/devices")
+    assert response.status_code == status.HTTP_200_OK
+
+    data = response.json()
+    for device in data["devices"]:
+        memory = device["memory"]
+        # Allow small tolerance for rounding
+        assert abs(memory["used_bytes"] + memory["free_bytes"] - memory["total_bytes"]) < 1024
+
+
+def test_devices_after_model_load(client, load_model):
+    """Test that loaded model appears in device's loaded_models list."""
+    response = client.get("/v1/devices")
+    assert response.status_code == status.HTTP_200_OK
+
+    data = response.json()
+    assert data["device_count"] > 0
+
+    # Find the model in any device's loaded_models
+    model_found = False
+    for device in data["devices"]:
+        for model in device["loaded_models"]:
+            if model.get("name") == TEST_MODEL_NAME or model.get("id") == TEST_MODEL_NAME:
+                model_found = True
+                break
+        if model_found:
+            break
+
+    assert model_found, f"Expected model {TEST_MODEL_NAME} to be in loaded_models of some device"
+
+
+def test_devices_memory_changes_after_model_load(client):
+    """Test that memory utilization changes after loading a model."""
+    # Unload model first to get baseline
+    unload_model(client)
+
+    # Get initial memory state
+    response_before = client.get("/v1/devices")
+    assert response_before.status_code == status.HTTP_200_OK
+    data_before = response_before.json()
+
+    # Load model
+    response = client.post(
+        "/v1/models",
+        json=LlmConfig(name=TEST_MODEL_NAME, type=TEST_MODEL_TYPE).model_dump(),
+    )
+    assert response.status_code in [status.HTTP_202_ACCEPTED, status.HTTP_201_CREATED]
+    wait_model_load(client, TEST_MODEL_NAME)
+
+    # Get memory state after model load
+    response_after = client.get("/v1/devices")
+    assert response_after.status_code == status.HTTP_200_OK
+    data_after = response_after.json()
+
+    # Compare memory usage - at least one device should show increased usage
+    memory_increased = False
+    for i, device_after in enumerate(data_after["devices"]):
+        if i < len(data_before["devices"]):
+            device_before = data_before["devices"][i]
+            if device_after["memory"]["used_bytes"] > device_before["memory"]["used_bytes"]:
+                memory_increased = True
+                break
+
+    assert memory_increased, "Expected memory usage to increase after loading model"
+
+
+def test_devices_memory_decreases_after_model_unload(client, load_model):
+    """Test that memory utilization decreases after unloading a model."""
+    # Get memory state with model loaded
+    response_before = client.get("/v1/devices")
+    print(response_before.json())
+    assert response_before.status_code == status.HTTP_200_OK
+    data_before = response_before.json()
+
+    # Unload model
+    unload_model(client)
+
+    # Get memory state after model unload
+    response_after = client.get("/v1/devices")
+    print(response_after.json())
+    assert response_after.status_code == status.HTTP_200_OK
+    data_after = response_after.json()
+
+    # Compare memory usage - at least one device should show decreased usage
+    memory_decreased = False
+    for i, device_after in enumerate(data_after["devices"]):
+        if i < len(data_before["devices"]):
+            device_before = data_before["devices"][i]
+            if device_after["memory"]["used_bytes"] < device_before["memory"]["used_bytes"]:
+                memory_decreased = True
+                break
+
+    assert memory_decreased, "Expected memory usage to decrease after unloading model"
+
+    # Reload model for other tests
+    response = client.post(
+        "/v1/models",
+        json=LlmConfig(name=TEST_MODEL_NAME, type=TEST_MODEL_TYPE).model_dump(),
+    )
+    wait_model_load(client, TEST_MODEL_NAME)
+
+
+def test_devices_no_duplicate_models(client, load_model):
+    """Test that the same model is not listed multiple times on a device."""
+    response = client.get("/v1/devices")
+    assert response.status_code == status.HTTP_200_OK
+
+    data = response.json()
+    for device in data["devices"]:
+        model_names = [
+            model.get("name") or model.get("id") for model in device["loaded_models"]
+        ]
+        assert len(model_names) == len(set(model_names)), "Duplicate models found on device"

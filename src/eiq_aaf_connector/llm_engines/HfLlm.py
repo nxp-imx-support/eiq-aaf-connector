@@ -27,7 +27,7 @@ class HfLlm(Llm):
     def load_model(self) -> None:
         """Load the HuggingFace model and set up generation config."""
         try:
-            self.model = AraModelForCausalLM.from_pretrained(self.model_path)
+            self.model = AraModelForCausalLM.from_pretrained(self.model_path, device_map=self.ara_endpoint)
             self.generation_config = AraGenerationConfig.from_pretrained(self.model_path)
             # self.llmParams = self.get_default_params("sampling")
             # self._update_generation_config()
