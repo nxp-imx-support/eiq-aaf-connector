@@ -35,7 +35,6 @@ class LoggerConfig:
         )
 
         cls._initialized = True
-        logging.getLogger(__name__).info(f"Logging initialized with level: {log_level}")
 
     @classmethod
     def set_level(cls, level: str):
