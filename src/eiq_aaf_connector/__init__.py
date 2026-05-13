@@ -9,6 +9,7 @@
 # not retain, install, activate or otherwise use the software.
 #
 import argparse
+import os
 import sys
 
 import uvicorn
@@ -32,10 +33,9 @@ def main():
     # Unknown args will be passed to uvicorn
     args, remaining_args = parser.parse_known_args()
 
-    # Set the configuration path in main module before starting uvicorn
+    # Set the environment variable BEFORE Settings is imported/instantiated
     if args.config_path:
-        from .config.ConfigManager import set_config_path
-        set_config_path(args.config_path)
+        os.environ["EIQ_CONNECTOR_SERVER_CONFIG_PATH"] = args.config_path
 
     # Prepare arguments for uvicorn
     # Insert the app module path at the beginning
