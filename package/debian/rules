@@ -36,6 +36,7 @@ override_dh_auto_install:
 	# Install helper script
 	mkdir -p debian/eiq-aaf-connector/usr/bin/
 	cp ../aaf-connector debian/eiq-aaf-connector/usr/bin/
+	cp ../install.sh debian/eiq-aaf-connector/usr/share/eiq/aaf-connector/
 
 override_dh_auto_clean:
 	# First call the default clean
