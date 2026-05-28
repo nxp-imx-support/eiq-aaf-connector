@@ -226,6 +226,9 @@ async def chat_completions(req: ChatRequest):
             inference_time = (time.time() - inference_start) * 1000
             total_latency = (time.time() - start_time) * 1000
 
+            if response.usage:
+                response.usage.inference_time_ms = inference_time
+
             # Cache the response (in case cache is enabled)
             if model.supports_semantic_cache:
                 semantic_cache_orchestrator.cache_response_if_enabled(

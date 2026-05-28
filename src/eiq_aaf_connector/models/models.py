@@ -182,6 +182,7 @@ class Usage(BaseModel):
     total_tokens: int
     prompt_tokens_details: Optional[dict[str, Any]] = None
     completion_tokens_details: Optional[dict[str, Any]] = None
+    inference_time_ms: float = 0.0
 
 
 class ChatResponse(BaseModel):
@@ -315,3 +316,11 @@ class DevicesResponse(BaseModel):
     """Response for the /v1/devices endpoint."""
     device_count: int
     devices: list[AraDeviceInfo]
+
+class MetricsResponse(BaseModel):
+    """Response for the /metrics endpoint."""
+    ttft: float = 0.0
+    generation_time: float = 0.0
+    tps: float = 0.0
+    input_tokens: int = 0
+    output_tokens: int = 0

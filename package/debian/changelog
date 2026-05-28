@@ -1,4 +1,4 @@
-eiq-aaf-connector (2.0) Released; urgency=medium
+eiq-aaf-connector (2.1) Released; urgency=medium
 
   * Update Connector to 2.0 release
   * Update deb scripts to align with rt-sdk-ara2 2.0 dependency
