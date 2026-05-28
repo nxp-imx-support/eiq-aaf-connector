@@ -37,6 +37,7 @@ from ..models.models import (
     ChunkChoice,
     ChunkDelta,
     CompletionsChunk,
+    MetricsResponse,
     ServerConfig,
     Usage,
 )
@@ -496,13 +497,21 @@ class Llm(ABC):
         )
         yield serialize_chunk(response_chunk)
 
-    def get_performance(self) -> dict:
+    def get_performance(self) -> MetricsResponse:
         """
         Get performance statistics as a dictionary
 
         Returns:
             dict: Dictionary containing performance statistics
         """
+
+        if not self.model:
+            logger.warning(f"Model {self.name} is not loaded")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Model not ready",
+            )
+
         # Calculate number of input tokens
         if isinstance(self.model._num_input_tokens, TorchTensor):
             num_tokens = self.model._num_input_tokens.numel()  # total elements
@@ -516,16 +525,13 @@ class Llm(ABC):
                 self.model._generated_tokens_count - 1
             ) / self.model._token_generation_time
 
-        # Build statistics dictionary
-        stats = {
-            "llm_first_infer_duration": self.model._ttft,
-            "llm_token_generation_time": self.model._token_generation_time,
-            "llm_average_token_per_second": token_rate,
-            "input_token_num": num_tokens,
-            "generated_token_num": self.model._generated_tokens_count
-        }
-
-        return stats
+        return MetricsResponse(
+            ttft=self.model._ttft,
+            generation_time=self.model._token_generation_time,
+            tps=token_rate,
+            input_tokens=num_tokens,
+            output_tokens=self.model._generated_tokens_count
+        )
 
     @property
     def ready(self) -> bool:
