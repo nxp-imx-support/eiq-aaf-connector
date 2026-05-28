@@ -91,7 +91,7 @@ class HfLlm(Llm):
 
         # Apply chat template
         prompt = self.tokenizer.apply_chat_template(
-            conversation=[msg.model_dump() for msg in request.messages],
+            conversation=[msg.model_dump(exclude_none=True) for msg in request.messages],
             tokenize=False,
             add_generation_prompt=True,
             tools=[tool.model_dump() for tool in request.tools] if request.tools else []
@@ -119,7 +119,7 @@ class HfLlm(Llm):
                 # Re-apply chat template with truncated messages
                 # FIXME: This should work with tokenize=True
                 prompt = self.tokenizer.apply_chat_template(
-                    conversation=[msg.model_dump() for msg in request.messages],
+                    conversation=[msg.model_dump(exclude_none=True) for msg in request.messages],
                     tokenize=False,
                     add_generation_prompt=True,
                     tools=[tool.model_dump() for tool in request.tools] if request.tools else [],
