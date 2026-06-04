@@ -59,8 +59,14 @@ class QwenVL(Llm):
                 self.model = AraQwen2_5_VLForConditionalGeneration.from_pretrained(self.model_path, device_map=self.ara_endpoint)
             elif self.model_type == "qwen_vl_image":
                 self.model = AraQwen2_5_ImageForConditionalGeneration.from_pretrained(self.model_path, device_map=self.ara_endpoint)
-            self.processor = QwenVLProcessor()
-            self.ImageProcessor = AutoProcessor.from_pretrained("Qwen/Qwen2.5-VL-3B-Instruct")
+
+            if self.model_path:
+                self.processor = QwenVLProcessor(model_id=f"{self.model_path}/tokenizer")
+            else:
+                logger.warning("No model_path provided, defaulting to whichever vision model the class inits itself with")
+                self.processor = QwenVLProcessor()
+
+            self.ImageProcessor = AutoProcessor.from_pretrained(f"{self.model_path}/tokenizer")
             self.VisionProcessor = process_vision_info
 
             self.generation_config = AraGenerationConfig.from_pretrained(self.model_path)
