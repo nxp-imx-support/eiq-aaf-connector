@@ -56,7 +56,6 @@ The built Debian package includes:
 
 - **Python Wheel**: `/usr/share/python-wheels/eiq_aaf_connector-<version>-py3-none-any.whl`
 - **Configuration**: `/usr/share/eiq/aaf-connector/server_config.json`
-- **Documentation**: Package documentation in `/usr/share/doc/eiq-aaf-connector/`
 
 ### Dependencies
 
