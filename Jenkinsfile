@@ -178,8 +178,9 @@ pipeline {
 
                     remoteExec("""
                         cd ${APP_DIR}
-                        dpkg -P eiq-aaf-connector || true
-                        UV_VENV_CLEAR=1 dpkg -i ${debFileName}
+                        dpkg -P --force-depends --force-remove-reinstreq eiq-aaf-connector || true
+                        rm -rf /usr/share/eiq/aaf-connector/venv || true
+                        dpkg -i ${debFileName}
                     """)
                 }
             }

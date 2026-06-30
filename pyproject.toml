@@ -58,7 +58,7 @@ optimum-ara = { path = "/usr/share/python-wheels/optimum_ara-1.1.1-py3-none-any.
 # =============================================================================
 [tool.ruff]
 line-length = 100
-target-version = "py313"
+target-version = "py314"
 exclude = ["local_cache", "build", ".tox", ".venv", "__pycache__"]
 
 [tool.ruff.lint]

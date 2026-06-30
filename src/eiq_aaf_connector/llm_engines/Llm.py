@@ -84,7 +84,13 @@ class Llm(ABC):
         self.use_tools_gg = server_config.use_tool_guided_generation
         self.model_path = llm_path
 
-        self.tokenizer = AutoTokenizer.from_pretrained(os.path.realpath(tokenizer_path))
+        if os.path.isdir(tokenizer_path):
+            self.tokenizer = AutoTokenizer.from_pretrained(
+                os.path.realpath(tokenizer_path), local_files_only=True
+            )
+        else:
+            self.tokenizer = AutoTokenizer.from_pretrained(tokenizer_path)
+
         self._name = model_name
         self._description = model_description
         self.set_tool_parser(tool_calling)
