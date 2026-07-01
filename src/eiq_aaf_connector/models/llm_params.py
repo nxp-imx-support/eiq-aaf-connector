@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
@@ -82,7 +81,7 @@ class LLMParamsRequest(BaseModel):
 
     model_name: str
     post_processing_strategy: PostprocessingMode | None = None
-    params: Optional[dict[str, int | float | str]] = None
+    params: dict[str, int | float | str] | None = None
 
     @model_validator(mode="after")
     def validate_model(self):

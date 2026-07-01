@@ -9,7 +9,6 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from typing import List
 
 from .base_embedding_engine import EmbeddingEngine
 
@@ -41,7 +40,7 @@ class SentenceTransformerEmbeddingEngine(EmbeddingEngine):
             self._model = SentenceTransformer(self.model_name)
         return self._model
 
-    def get_embedding(self, text: str) -> List[float]:
+    def get_embedding(self, text: str) -> list[float]:
         """
         Get embedding for the provided text using SentenceTransformer.
 

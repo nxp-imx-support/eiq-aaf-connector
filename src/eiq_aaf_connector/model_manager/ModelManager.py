@@ -53,7 +53,7 @@ class ModelManager:
     def update_model(
         self, model_config: LlmConfig, background_tasks: BackgroundTasks
     ) -> MMOpStatus:
-        if not model_config.name in self.models:
+        if model_config.name not in self.models:
             return self.__load_model(
                 model_config=model_config,
                 background_tasks=background_tasks,

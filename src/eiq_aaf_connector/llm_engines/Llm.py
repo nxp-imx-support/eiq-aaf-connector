@@ -16,8 +16,9 @@ import threading
 import time
 import uuid
 from abc import ABC, abstractmethod
+from collections.abc import Generator
 from enum import Enum
-from typing import Any, Generator, Optional
+from typing import Any
 
 from fastapi import HTTPException, status
 from optimum.ara import AraGenerationConfig, AraModelForCausalLM
@@ -89,7 +90,7 @@ class Llm(ABC):
         self.set_tool_parser(tool_calling)
         self.max_prompt_size = max_prompt_size
         self._ready = False
-        self.model: Optional[AraModelForCausalLM] = None
+        self.model: AraModelForCausalLM | None = None
         self._model_generation_config = AraGenerationConfig.from_pretrained(self.model_path)
         self.custom_logits_processor = None
         self.model_type = model_type
@@ -146,7 +147,7 @@ class Llm(ABC):
 
         return ara_generation_config
 
-    def _create_tool_logits_processor(self, tools_schema: Optional[str] = None):
+    def _create_tool_logits_processor(self, tools_schema: str | None = None):
         """Create a custom logits processor for tool calling if needed."""
         if not isinstance(self.tool_parser, NativeToolParser) or not tools_schema:
             return None
@@ -197,8 +198,8 @@ class Llm(ABC):
         self,
         inputs: dict,
         generation_config: AraGenerationConfig,
-        tools_schema: Optional[str] = None,
-    ) -> Generator[str, None, None]:
+        tools_schema: str | None = None,
+    ) -> Generator[str]:
         """
         Generate streaming response tokens from the model given inputs.
 
@@ -337,7 +338,7 @@ class Llm(ABC):
             ),
         )
 
-    def get_response_stream(self, request: ChatRequest, llm_params: LLMParams) -> Generator[str, Any, None]:
+    def get_response_stream(self, request: ChatRequest, llm_params: LLMParams) -> Generator[str, Any]:
         """
         Generate a streaming response for the given chat request.
 

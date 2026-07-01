@@ -9,7 +9,6 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-from typing import List
 
 from ..models.models import ChatMessage
 
@@ -25,7 +24,7 @@ def extract_prompt_from_messages(messages: list[ChatMessage]) -> str:
     return " ".join(user_messages)
 
 
-def contains_tool_response(messages: List[ChatMessage]) -> bool:
+def contains_tool_response(messages: list[ChatMessage]) -> bool:
     """
     Check if messages contain tool execution responses.
 

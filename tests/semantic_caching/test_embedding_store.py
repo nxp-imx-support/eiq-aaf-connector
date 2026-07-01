@@ -146,7 +146,7 @@ class TestInMemoryVectorDB:
         # Load and verify JSON structure
         import json
 
-        with open(filepath, "r") as f:
+        with open(filepath) as f:
             data = json.load(f)
 
         assert data["db_type"] == "in_memory"

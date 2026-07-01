@@ -91,7 +91,7 @@ TEST_TOOL_TIME = Tool(
 # Optional: Print configuration for debugging
 def print_test_config():
     """Print current test configuration (useful for debugging in CI)"""
-    print(f"Test Configuration:")
+    print("Test Configuration:")
     print(f"  TEST_MODEL_NAME: {TEST_MODEL_NAME}")
     print(f"  TEST_QWEN_VL_VIDEO_MODEL_NAME: {TEST_QWEN_VL_VIDEO_MODEL_NAME}")
     print(f"  TEST_TOKENIZER_PATH: {TEST_TOKENIZER_PATH}")

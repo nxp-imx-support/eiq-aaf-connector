@@ -11,7 +11,7 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -23,21 +23,21 @@ class CacheEntry:
     embedding_id: int
     embedding: np.ndarray
     prompt: str
-    response: Dict[str, Any]
+    response: dict[str, Any]
     model_name: str
 
 
 class VectorDB(ABC):
     """Abstract base class for vector databases."""
 
-    entries: List[CacheEntry]
+    entries: list[CacheEntry]
 
     @abstractmethod
     def add(
         self,
-        embedding: List[float],
+        embedding: list[float],
         prompt: str,
-        response: Dict[str, Any],
+        response: dict[str, Any],
         model_name: str,
     ) -> int:
         """Add an embedding with its associated data to the database."""
@@ -48,8 +48,8 @@ class VectorDB(ABC):
 
     @abstractmethod
     def get_knn(
-        self, embedding: List[float], k: int, model_name: Optional[str] = None
-    ) -> List[Tuple[float, int, Dict[str, Any]]]:
+        self, embedding: list[float], k: int, model_name: str | None = None
+    ) -> list[tuple[float, int, dict[str, Any]]]:
         """Get k-nearest neighbors, returning (similarity, id, response)."""
 
     @abstractmethod
@@ -71,7 +71,7 @@ class VectorDB(ABC):
     @abstractmethod
     def get_entry(
         self, embedding_id: int, with_embedding: bool = False
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """
         Get a specific cache entry by ID.
 
@@ -88,9 +88,9 @@ class VectorDB(ABC):
         self,
         offset: int = 0,
         max_entries: int = 100,
-        model_name: Optional[str] = None,
+        model_name: str | None = None,
         with_embedding: bool = False,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         List cache entries with pagination.
 
@@ -105,7 +105,7 @@ class VectorDB(ABC):
         """
 
     @abstractmethod
-    def export_to_dict(self) -> Dict[str, Any]:
+    def export_to_dict(self) -> dict[str, Any]:
         """
         Export the database to a dictionary format.
 
@@ -117,7 +117,7 @@ class VectorDB(ABC):
         """
 
     @abstractmethod
-    def import_from_dict(self, data: Dict[str, Any], max_allowed_size: int) -> Dict[str, Any]:
+    def import_from_dict(self, data: dict[str, Any], max_allowed_size: int) -> dict[str, Any]:
         """
         Import database from a dictionary format.
 
@@ -154,7 +154,7 @@ class VectorDB(ABC):
         """
 
     @abstractmethod
-    def load_from_json(self, filepath: str, max_allowed_size: int) -> Dict[str, Any]:
+    def load_from_json(self, filepath: str, max_allowed_size: int) -> dict[str, Any]:
         """
         Load the vector database from a JSON file.
 

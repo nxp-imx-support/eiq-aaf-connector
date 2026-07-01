@@ -731,7 +731,7 @@ def test_truncation_preserves_system_message(client, max_prompt_size, slow_down_
         [
             {
                 "role": "user",
-                "content": f"Filler question 1: What is 1 plus 2?" * ((max_prompt_size * 3) // 2),
+                "content": "Filler question 1: What is 1 plus 2?" * ((max_prompt_size * 3) // 2),
             },
         ]
     )

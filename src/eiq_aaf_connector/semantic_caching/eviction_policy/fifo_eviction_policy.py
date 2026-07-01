@@ -10,7 +10,7 @@
 #
 
 import logging
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING
 
 from .base_eviction_policy import EvictionPolicy
 
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 class FIFOEvictionPolicy(EvictionPolicy):
     """First-In-First-Out eviction policy."""
 
-    def select_eviction_targets(self, cache: "Cache") -> List[int]:
+    def select_eviction_targets(self, cache: Cache) -> list[int]:
         """Select oldest items for eviction."""
         num_to_evict = int(self.max_size * self.eviction_percentage)
         if num_to_evict == 0:

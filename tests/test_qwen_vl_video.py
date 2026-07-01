@@ -28,6 +28,7 @@ from .common.test_setup import (
     TEST_QWEN_VL_VIDEO_MODEL_TYPE,
 )
 
+
 @pytest.fixture(scope="module")
 def client():
     """Create a TestClient with lifespan context"""

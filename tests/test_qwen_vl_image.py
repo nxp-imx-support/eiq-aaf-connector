@@ -22,11 +22,12 @@ from src.eiq_aaf_connector.main import app
 from src.eiq_aaf_connector.models.models import LlmConfig
 
 from .common.test_setup import (
-    QWEN_VL_IMAGE_SUPPORTS_VIDEO,
     QWEN_VL_IMAGE_SUPPORTS_IMAGE,
+    QWEN_VL_IMAGE_SUPPORTS_VIDEO,
     TEST_QWEN_VL_IMAGE_MODEL_NAME,
-    TEST_QWEN_VL_IMAGE_MODEL_TYPE
+    TEST_QWEN_VL_IMAGE_MODEL_TYPE,
 )
+
 
 @pytest.fixture(scope="module")
 def client():

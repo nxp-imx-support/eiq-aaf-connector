@@ -10,14 +10,14 @@
 #
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional
+from typing import Any
 
 
 class CachePolicy(ABC):
     """Abstract base class for cache policies."""
 
     @abstractmethod
-    def get(self, prompt: str, model_name: str) -> Optional[Dict[str, Any]]:
+    def get(self, prompt: str, model_name: str) -> dict[str, Any] | None:
         """
         Try to get a cached response for the given prompt.
 
@@ -30,7 +30,7 @@ class CachePolicy(ABC):
         """
 
     @abstractmethod
-    def put(self, prompt: str, response: Dict[str, Any], model_name: str) -> int:
+    def put(self, prompt: str, response: dict[str, Any], model_name: str) -> int:
         """
         Store a prompt-response pair in the cache.
 

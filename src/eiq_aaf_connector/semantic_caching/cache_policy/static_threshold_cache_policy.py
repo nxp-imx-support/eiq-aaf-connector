@@ -10,7 +10,7 @@
 #
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any
 
 from ..cache import Cache
 from .base_cache_policy import CachePolicy
@@ -32,7 +32,7 @@ class StaticThresholdCachePolicy(CachePolicy):
         self.cache = cache
         self.threshold = threshold
 
-    def get(self, prompt: str, model_name: str) -> Optional[Dict[str, Any]]:
+    def get(self, prompt: str, model_name: str) -> dict[str, Any] | None:
         """
         Try to get a cached response for the given prompt.
 
@@ -58,7 +58,7 @@ class StaticThresholdCachePolicy(CachePolicy):
         logger.debug(f"Cache miss: similarity={similarity_score:.4f} < threshold={self.threshold}")
         return None
 
-    def put(self, prompt: str, response: Dict[str, Any], model_name: str) -> int:
+    def put(self, prompt: str, response: dict[str, Any], model_name: str) -> int:
         """
         Store a prompt-response pair in the cache.
 

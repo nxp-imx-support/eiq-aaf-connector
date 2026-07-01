@@ -12,7 +12,7 @@
 import logging
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from ..models.models import (
     ChatMessage,
@@ -42,8 +42,8 @@ class SemanticCacheOrchestrator:
     """
 
     _instance = None
-    _cache_policy: Optional[StaticThresholdCachePolicy] = None
-    _config: Optional[SemanticCacheConfig] = None
+    _cache_policy: StaticThresholdCachePolicy | None = None
+    _config: SemanticCacheConfig | None = None
 
     def __new__(cls):
         """Ensure only one instance of SemanticCacheOrchestrator exists."""
@@ -136,7 +136,7 @@ class SemanticCacheOrchestrator:
         self.initialize(config)
 
     @property
-    def cache_policy(self) -> Optional[StaticThresholdCachePolicy]:
+    def cache_policy(self) -> StaticThresholdCachePolicy | None:
         """
         Get the current cache policy instance.
 
@@ -146,7 +146,7 @@ class SemanticCacheOrchestrator:
         return self._cache_policy
 
     @property
-    def config(self) -> Optional[SemanticCacheConfig]:
+    def config(self) -> SemanticCacheConfig | None:
         """
         Get the current cache configuration.
 
@@ -200,8 +200,8 @@ class SemanticCacheOrchestrator:
         }
 
     def try_get_cached_response(
-        self, messages: List[ChatMessage], model_name: str, is_streaming: bool
-    ) -> Optional[ChatResponse]:
+        self, messages: list[ChatMessage], model_name: str, is_streaming: bool
+    ) -> ChatResponse | None:
         """
         Try to get a cached response for the given messages.
 
@@ -265,7 +265,7 @@ class SemanticCacheOrchestrator:
 
     def cache_response_if_enabled(
         self,
-        messages: List[ChatMessage],
+        messages: list[ChatMessage],
         response: ChatResponse,
         inference_time_ms: float,
         total_latency_ms: float,
@@ -337,7 +337,7 @@ class SemanticCacheOrchestrator:
 
     def get_cache_entry(
         self, entry_id: int, with_embedding: bool = False
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """
         Get a specific cache entry by ID.
 
@@ -357,9 +357,9 @@ class SemanticCacheOrchestrator:
         self,
         offset: int = 0,
         max_entries: int = 100,
-        model_name: Optional[str] = None,
+        model_name: str | None = None,
         with_embedding: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         List cache entries with pagination.
 
@@ -434,7 +434,7 @@ class SemanticCacheOrchestrator:
             logger.warning(f"Failed to delete cache entry {entry_id}")
             return False
 
-    def save_cache(self, filepath: str) -> Dict[str, Any]:
+    def save_cache(self, filepath: str) -> dict[str, Any]:
         """
         Save the current cache to a JSON file.
 
@@ -464,7 +464,7 @@ class SemanticCacheOrchestrator:
             "filepath": filepath,
         }
 
-    def load_cache(self, filepath: str) -> Dict[str, Any]:
+    def load_cache(self, filepath: str) -> dict[str, Any]:
         """
         Load cache from a JSON file, replacing current cache contents.
 

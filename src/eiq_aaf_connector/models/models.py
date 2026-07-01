@@ -10,11 +10,10 @@
 #
 
 from abc import ABC
-from typing import Any, Literal, Optional, Union, Self
-
 from pathlib import Path
+from typing import Any, Literal, Self, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from ..config.LoggerConfig import get_logger
 from ..models.llm_params import LLMParams, PostprocessingMode
@@ -72,8 +71,8 @@ class ChatMessageToolCall(BaseModel):
 
 class ChatMessage(BaseModel):
     role: str
-    content: Optional[Union[str, list[ContentPartType]]] = None
-    tool_calls: Optional[list[ChatMessageToolCall]] = None
+    content: str | list[ContentPartType] | None = None
+    tool_calls: list[ChatMessageToolCall] | None = None
 
     @model_validator(mode="after")
     def validate_content_exists(self):
@@ -85,8 +84,8 @@ class ChatMessage(BaseModel):
 
 class Function(BaseModel):
     name: str
-    description: Optional[str] = None
-    parameters: Optional[dict[str, Any]] = None
+    description: str | None = None
+    parameters: dict[str, Any] | None = None
 
 
 class Tool(BaseModel):
@@ -97,8 +96,8 @@ class Tool(BaseModel):
 class ChatRequest(BaseModel):
     model: str
     messages: list[ChatMessage]
-    tools: Optional[list[Tool]] = None
-    stream: Optional[bool] = False
+    tools: list[Tool] | None = None
+    stream: bool | None = False
 
     llm_params: dict[str, Any] | None = None
     # llm_params: LLMParams | None = None
@@ -152,15 +151,15 @@ class ChatRequest(BaseModel):
 
 
 class ChunkDelta(BaseModel):
-    role: Optional[str] = None
-    content: Optional[str] = None
-    tool_calls: Optional[list[ChatMessageToolCall]] = None
+    role: str | None = None
+    content: str | None = None
+    tool_calls: list[ChatMessageToolCall] | None = None
 
 
 class ChunkChoice(BaseModel):
     index: int
-    delta: Optional[ChunkDelta] = None
-    finish_reason: Optional[str] = None
+    delta: ChunkDelta | None = None
+    finish_reason: str | None = None
 
 
 class CompletionsChunk(BaseModel):
@@ -180,8 +179,8 @@ class Usage(BaseModel):
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
-    prompt_tokens_details: Optional[dict[str, Any]] = None
-    completion_tokens_details: Optional[dict[str, Any]] = None
+    prompt_tokens_details: dict[str, Any] | None = None
+    completion_tokens_details: dict[str, Any] | None = None
     inference_time_ms: float = 0.0
 
 
@@ -190,7 +189,7 @@ class ChatResponse(BaseModel):
     choices: list[Choice]
     created: int
     model: str
-    usage: Optional[Usage] = None
+    usage: Usage | None = None
     object: Literal["chat.completion"] = "chat.completion"
 
 
@@ -322,7 +321,7 @@ class DeviceMemoryInfo(BaseModel):
 class AraDeviceInfo(BaseModel):
     """Information about a single ARA device/endpoint."""
     device_id: int
-    memory: Optional[DeviceMemoryInfo] = None
+    memory: DeviceMemoryInfo | None = None
     loaded_models: list[DeviceModelInfo] = Field(default_factory=list)
 
 

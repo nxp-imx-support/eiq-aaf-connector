@@ -10,14 +10,13 @@
 #
 
 from abc import ABC, abstractmethod
-from typing import List
 
 
 class EmbeddingEngine(ABC):
     """Abstract base class for embedding engines."""
 
     @abstractmethod
-    def get_embedding(self, text: str) -> List[float]:
+    def get_embedding(self, text: str) -> list[float]:
         """
         Get the embedding for the given text.
 

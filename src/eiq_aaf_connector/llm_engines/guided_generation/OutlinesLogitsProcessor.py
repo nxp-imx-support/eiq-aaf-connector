@@ -10,7 +10,6 @@
 #
 
 from functools import lru_cache
-from typing import Optional
 
 import numpy as np
 import torch
@@ -80,10 +79,10 @@ class OutlinesLogitsProcessor(CustomLogitsProcessor):
         logger.info(f"Building Index for regex pattern and tokenizer {tokenizer_key}")
         vocabulary, _ = cls._vocabulary_cache[tokenizer_key]
         index = Index(regex, vocabulary)
-        logger.info(f"Index created and cached")
+        logger.info("Index created and cached")
         return index
 
-    def __init__(self, tokenizer, schema: Optional[str] = None, regex: Optional[str] = None):
+    def __init__(self, tokenizer, schema: str | None = None, regex: str | None = None):
         """
         Initialize the base guided processor.
 

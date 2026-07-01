@@ -11,7 +11,7 @@
 
 import logging
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, List
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from ..cache import Cache
@@ -47,7 +47,7 @@ class EvictionPolicy(ABC):
         self.max_size_percentage_trigger = max_size_percentage_trigger
         self.eviction_percentage = eviction_percentage
 
-    def ready_to_evict(self, cache: "Cache") -> bool:
+    def ready_to_evict(self, cache: Cache) -> bool:
         """
         Determine if the cache has breached its max_size_percentage_trigger.
 
@@ -64,7 +64,7 @@ class EvictionPolicy(ABC):
         return current_size >= max_size_percentage_trigger_threshold
 
     @abstractmethod
-    def select_eviction_targets(self, cache: "Cache") -> List[int]:
+    def select_eviction_targets(self, cache: Cache) -> list[int]:
         """
         Select which items to evict from the cache.
 
@@ -75,7 +75,7 @@ class EvictionPolicy(ABC):
             A list of embedding_ids to be evicted.
         """
 
-    def evict(self, cache: "Cache") -> int:
+    def evict(self, cache: Cache) -> int:
         """
         Perform eviction on the cache.
 

@@ -9,8 +9,10 @@
 # not retain, install, activate or otherwise use the software.
 #
 
+from __future__ import annotations
+
 import json
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -20,15 +22,15 @@ from .models import Tool
 class PropertySchema(BaseModel):
     """Represents a JSON Schema property definition"""
 
-    type: Optional[str] = None
-    enum: Optional[List[Any]] = None
-    items: Optional[Dict[str, Any]] = None
-    properties: Optional[Dict[str, "PropertySchema"]] = None
-    required: Optional[List[str]] = None
+    type: str | None = None
+    enum: list[Any] | None = None
+    items: dict[str, Any] | None = None
+    properties: dict[str, PropertySchema] | None = None
+    required: list[str] | None = None
 
-    default: Optional[Any] = None
-    description: Optional[str] = None
-    title: Optional[str] = None
+    default: Any | None = None
+    description: str | None = None
+    title: str | None = None
 
     model_config = ConfigDict(
         extra="allow", # Allow additional JSON Schema keywords
@@ -39,16 +41,16 @@ class ArgumentsSchema(BaseModel):
     """Represents the arguments/parameters schema of a function"""
 
     type: Literal["object"] = "object"
-    properties: Dict[str, PropertySchema]
-    required: Optional[List[str]] = None
+    properties: dict[str, PropertySchema]
+    required: list[str] | None = None
 
 
 class FunctionSchema(BaseModel):
     """Represents a single function's complete schema definition"""
 
     type: Literal["object"] = "object"
-    properties: Dict[str, Any]
-    required: List[str] = ["name", "arguments"]
+    properties: dict[str, Any]
+    required: list[str] = ["name", "arguments"]
 
     @classmethod
     def create(cls, name: str, arguments_schema: ArgumentsSchema):
@@ -64,15 +66,15 @@ class FunctionSchema(BaseModel):
 class FunctionSchemaCollection(BaseModel):
     """Collection of function schemas with oneOf"""
 
-    oneOf: List[FunctionSchema]  # Better type safety!
+    oneOf: list[FunctionSchema]  # Better type safety!
 
     @classmethod
-    def from_function_schemas(cls, schemas: List[FunctionSchema]):
+    def from_function_schemas(cls, schemas: list[FunctionSchema]):
         """Create collection from list of FunctionSchema objects"""
         return cls(oneOf=schemas)
 
     @staticmethod
-    def _add_safety_constraints_to_property(prop_def: Dict[str, Any]) -> Dict[str, Any]:
+    def _add_safety_constraints_to_property(prop_def: dict[str, Any]) -> dict[str, Any]:
         """
         Add safety constraints to array properties with enum items to prevent infinite loops.
 
@@ -103,7 +105,7 @@ class FunctionSchemaCollection(BaseModel):
         return prop_def
 
     @classmethod
-    def from_openai_format(cls, openai_functions: List[Tool]) -> "FunctionSchemaCollection":
+    def from_openai_format(cls, openai_functions: list[Tool]) -> FunctionSchemaCollection:
         """
         Convert OpenAI function format to FunctionSchemaCollection
         """

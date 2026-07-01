@@ -14,7 +14,7 @@ import logging
 import sys
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -34,15 +34,15 @@ class InMemoryVectorDB(VectorDB):
             similarity_metric: The similarity metric to use (cosine, euclidean, dot_product).
         """
         self.similarity_metric = similarity_metric
-        self.entries: List[CacheEntry] = []
+        self.entries: list[CacheEntry] = []
         self.next_id: int = 0
         self._lock = threading.Lock()
 
     def add(
         self,
-        embedding: List[float],
+        embedding: list[float],
         prompt: str,
-        response: Dict[str, Any],
+        response: dict[str, Any],
         model_name: str,
     ) -> int:
         """
@@ -93,8 +93,8 @@ class InMemoryVectorDB(VectorDB):
             return embedding_id
 
     def get_knn(
-        self, embedding: List[float], k: int, model_name: Optional[str] = None
-    ) -> List[Tuple[float, int, Dict[str, Any]]]:
+        self, embedding: list[float], k: int, model_name: str | None = None
+    ) -> list[tuple[float, int, dict[str, Any]]]:
         """
         Get k-nearest neighbors for the given embedding.
 
@@ -196,7 +196,7 @@ class InMemoryVectorDB(VectorDB):
 
     def get_entry(
         self, embedding_id: int, with_embedding: bool = False
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """
         Get a specific cache entry by ID.
 
@@ -227,9 +227,9 @@ class InMemoryVectorDB(VectorDB):
         self,
         offset: int = 0,
         max_entries: int = 100,
-        model_name: Optional[str] = None,
+        model_name: str | None = None,
         with_embedding: bool = False,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         List cache entries with pagination.
 
@@ -268,7 +268,7 @@ class InMemoryVectorDB(VectorDB):
 
             return results
 
-    def _entry_to_dict(self, entry: CacheEntry) -> Dict[str, Any]:
+    def _entry_to_dict(self, entry: CacheEntry) -> dict[str, Any]:
         """
         Convert a CacheEntry to a JSON-serializable dictionary.
 
@@ -286,7 +286,7 @@ class InMemoryVectorDB(VectorDB):
             "model_name": entry.model_name,
         }
 
-    def _dict_to_entry(self, data: Dict[str, Any]) -> CacheEntry:
+    def _dict_to_entry(self, data: dict[str, Any]) -> CacheEntry:
         """
         Convert a dictionary to a CacheEntry object.
 
@@ -320,7 +320,7 @@ class InMemoryVectorDB(VectorDB):
         except Exception as e:
             raise ValueError(f"Invalid entry data: {e}")
 
-    def export_to_dict(self) -> Dict[str, Any]:
+    def export_to_dict(self) -> dict[str, Any]:
         """
         Export the database to a dictionary format.
 
@@ -337,7 +337,7 @@ class InMemoryVectorDB(VectorDB):
                 "entries": [self._entry_to_dict(entry) for entry in self.entries],
             }
 
-    def import_from_dict(self, data: Dict[str, Any], max_allowed_size: int) -> Dict[str, Any]:
+    def import_from_dict(self, data: dict[str, Any], max_allowed_size: int) -> dict[str, Any]:
         """
         Import database from a dictionary format.
 
@@ -499,7 +499,7 @@ class InMemoryVectorDB(VectorDB):
             logger.error(f"Failed to save cache to {filepath}: {e}")
             raise Exception(f"Failed to save cache: {e}")
 
-    def load_from_json(self, filepath: str, max_allowed_size: int) -> Dict[str, Any]:
+    def load_from_json(self, filepath: str, max_allowed_size: int) -> dict[str, Any]:
         """
         Load the vector database from a JSON file.
 
@@ -521,7 +521,7 @@ class InMemoryVectorDB(VectorDB):
                 raise FileNotFoundError(f"Cache file not found: {filepath}")
 
             # Load JSON file
-            with open(filepath, "r", encoding="utf-8") as f:
+            with open(filepath, encoding="utf-8") as f:
                 data = json.load(f)
 
             return self.import_from_dict(data, max_allowed_size)

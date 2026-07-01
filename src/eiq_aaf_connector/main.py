@@ -13,26 +13,21 @@ import logging
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
 
+from .ara_endpoints import get_devices_info
 from .benchmark.guidedgen_bench import benchmark_guided_generation
 from .config.LoggerConfig import LoggerConfig, get_logger
 from .dependencies import get_settings
 from .model_manager.ModelManager import MMOpStatus, ModelManager
-from .models.llm_params import LLMParamsRequest
-from .ara_endpoints import get_devices_info
 from .models.models import (
-    AraDeviceInfo,
     CacheFileRequest,
     ChatRequest,
     ChatResponse,
-    DeviceMemoryInfo,
-    DeviceModelInfo,
     DevicesResponse,
     LlmConfig,
     ModelInfo,
@@ -400,7 +395,7 @@ async def clear_cache():
 async def list_cache_entries(
     offset: int = 0,
     max_entries: int = 100,
-    model_name: Optional[str] = None,
+    model_name: str | None = None,
     with_embedding: bool = False,
 ):
     """

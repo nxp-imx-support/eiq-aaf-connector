@@ -10,7 +10,7 @@
 #
 
 import logging
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from .embedding_engine import EmbeddingEngine
 from .embedding_store import VectorDB
@@ -40,7 +40,7 @@ class Cache:
         self.embedding_engine = embedding_engine
         self.eviction_policy = eviction_policy
 
-    def add(self, prompt: str, response: Dict[str, Any], model_name: str) -> int:
+    def add(self, prompt: str, response: dict[str, Any], model_name: str) -> int:
         """
         Compute and add an embedding to the cache.
 
@@ -72,8 +72,8 @@ class Cache:
         return self.vector_db.remove(embedding_id)
 
     def get_knn(
-        self, prompt: str, k: int, model_name: Optional[str] = None
-    ) -> List[Tuple[float, int, Dict[str, Any]]]:
+        self, prompt: str, k: int, model_name: str | None = None
+    ) -> list[tuple[float, int, dict[str, Any]]]:
         """
         Get k-nearest neighbors for a given prompt.
 
@@ -106,7 +106,7 @@ class Cache:
 
     def get_entry(
         self, embedding_id: int, with_embedding: bool = False
-    ) -> Optional[Dict[str, Any]]:
+    ) -> dict[str, Any] | None:
         """
         Get a specific cache entry by ID.
 
@@ -123,9 +123,9 @@ class Cache:
         self,
         offset: int = 0,
         max_entries: int = 100,
-        model_name: Optional[str] = None,
+        model_name: str | None = None,
         with_embedding: bool = False,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         List cache entries with pagination.
 
@@ -149,7 +149,7 @@ class Cache:
         """
         self.vector_db.save_to_json(filepath)
 
-    def load_from_file(self, filepath: str, max_allowed_size: int) -> Dict[str, Any]:
+    def load_from_file(self, filepath: str, max_allowed_size: int) -> dict[str, Any]:
         """
         Load the cache from a JSON file with validation.
 
