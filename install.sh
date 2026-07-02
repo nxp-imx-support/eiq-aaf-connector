@@ -186,7 +186,7 @@ fi
 section "Setting up eIQ AAF Connector environment"
 
 info "Creating python venv (/usr/share/eiq/aaf-connector/venv)..."
-uv venv "/usr/share/eiq/aaf-connector/venv"
+uv venv --python python3.14 --system-site-packages "/usr/share/eiq/aaf-connector/venv"
 source "/usr/share/eiq/aaf-connector/venv/bin/activate"
 
 section "Installing dependencies in venv"
