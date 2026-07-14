@@ -193,9 +193,20 @@ async def chat_completions(req: ChatRequest):
     if cached_response:
         return cached_response
 
+    # Acquire the per-endpoint lock so that only one generate() call runs on a
+    # given NPU module at a time. All models sharing the same ara_endpoint queue
+    # here in FIFO order; models on different endpoints run in parallel.
+    endpoint_lock = model_manager.get_inference_lock(model.ara_endpoint)
+    endpoint_id = model.ara_endpoint if model.ara_endpoint is not None else 0
+
     try:
         if req.stream:
-            # If streaming is requested, return a streaming response
+            # If streaming is requested, return a streaming response.
+            # Note: streaming requests are not serialized through the endpoint
+            # lock here; only non-streaming inference is queued one-by-one.
+            logger.debug(
+                f"[INFERENCE QUEUE] Streaming request for endpoint {endpoint_id} (model {req.model})"
+            )
             return StreamingResponse(
                 content=model.get_response_stream(
                     request=req,
@@ -204,10 +215,23 @@ async def chat_completions(req: ChatRequest):
                 media_type="text/event-stream",
             )
         else:
-            inference_start = time.time()
-            response = model.get_full_response(req, llm_params=llm_params)
-            inference_time = (time.time() - inference_start) * 1000
+            # Serialize non-streaming inference per ARA endpoint so that only
+            # one generate() call runs on a given NPU module at a time.
+            logger.debug(
+                f"[INFERENCE QUEUE] Waiting for endpoint {endpoint_id} lock (model {req.model})"
+            )
+            async with endpoint_lock:
+                logger.debug(
+                    f"[INFERENCE QUEUE] Endpoint {endpoint_id} lock acquired - non-streaming {req.model}"
+                )
+                inference_start = time.time()
+                response = model.get_full_response(req, llm_params=llm_params)
+                inference_time = (time.time() - inference_start) * 1000
+            logger.debug(
+                f"[INFERENCE QUEUE] Endpoint {endpoint_id} lock released after non-streaming {req.model}"
+            )
             total_latency = (time.time() - start_time) * 1000
+
 
             if response.usage:
                 response.usage.inference_time_ms = inference_time

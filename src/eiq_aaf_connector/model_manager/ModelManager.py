@@ -9,6 +9,7 @@
 # not retain, install, activate or otherwise use the software.
 #
 
+import asyncio
 from enum import Enum
 
 from fastapi import BackgroundTasks
@@ -34,6 +35,9 @@ class ModelManager:
     def __init__(self, server_config: ServerConfig):
         self._models: dict[str, Llm] = {}
         self.llmFactory = LlmFactory()
+
+        # One asyncio.Lock per ARA endpoint (NPU module).
+        self._endpoint_locks: dict[int, asyncio.Lock] = {}
 
         # Get config manager with optional custom config path
         self.server_config = server_config
@@ -103,6 +107,25 @@ class ModelManager:
                 return MMOpStatus.SUCCESS
         else:
             return MMOpStatus.INVALID_REQUEST
+
+    def get_inference_lock(self, ara_endpoint: int | None) -> asyncio.Lock:
+        """Return the FIFO asyncio.Lock for the given ARA endpoint.
+
+        All models assigned to the same endpoint share one lock, so only one
+        generate() call runs on that physical NPU at a time.  Models on
+        different endpoints receive independent locks and execute in parallel.
+
+        Args:
+            ara_endpoint: The endpoint index from LlmConfig.ara_endpoint.
+                          None is treated as endpoint 0 (the default NPU).
+
+        Returns:
+            The asyncio.Lock for that endpoint, created on first call.
+        """
+        key = ara_endpoint if ara_endpoint is not None else 0
+        if key not in self._endpoint_locks:
+            self._endpoint_locks[key] = asyncio.Lock()
+        return self._endpoint_locks[key]
 
     @property
     def models(self) -> dict[str, Llm]:
