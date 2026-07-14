@@ -12,8 +12,8 @@
 import statistics
 import threading
 import time
-from collections.abc import Generator
-from typing import Self
+from collections.abc import AsyncGenerator, AsyncIterator
+from typing import Self, TypeVar
 
 import psutil
 from pydantic import BaseModel
@@ -22,6 +22,7 @@ from ..config.LoggerConfig import get_logger
 
 logger = get_logger(__name__)
 
+T = TypeVar("T")
 
 class AggregatedStats(BaseModel):
     mean: float
@@ -49,43 +50,49 @@ class LlmBenchmark(Benchmark):
     chat_template_size: int
 
 
-def run_benchmark(generator: Generator) -> tuple[list, LlmBenchmark]:
-    start_t = time.time()
-    inference_times: list[float] = []
-    cpu_samples: list[float] = []
-    memory_samples: list[float] = []
-    items = []
+class BenchmarkedStream(AsyncIterator[T]):
+    def __init__(self, generator: AsyncGenerator[T]):
+        self._generator = generator
+        self._start_t = time.time()
+        self._inference_times: list[float] = []
+        self._cpu_samples: list[float] = []
+        self._memory_samples: list[float] = []
+        self._stop_sampling = threading.Event()
+        self._process = psutil.Process()
+        self._sampler = threading.Thread(target=self._sample_cpu, daemon=True)
+        self._sampler.start()
+        self.benchmark: LlmBenchmark | None = None
 
-    stop_sampling = threading.Event()
-    process = psutil.Process()
+    def _sample_cpu(self):
+        self._process.cpu_percent()  # Prime
+        while not self._stop_sampling.wait(timeout=0.05):  # 50ms interval
+            self._cpu_samples.append(self._process.cpu_percent())
+            self._memory_samples.append(
+                self._process.memory_info().rss / (1024 * 1024)
+            )  # Convert to MB
 
-    def sample_cpu():
-        process.cpu_percent()  # Prime
-        while not stop_sampling.wait(timeout=0.05):  # 50ms interval
-            cpu_samples.append(process.cpu_percent())
-            memory_samples.append(process.memory_info().rss / (1024 * 1024))  # Convert to MB
+    def __aiter__(self):
+        return self
 
-    sampler = threading.Thread(target=sample_cpu, daemon=True)
-    sampler.start()
-
-    while True:
+    async def __anext__(self) -> T:
         try:
-            item = next(generator)
-        except StopIteration:
-            break
+            item = await anext(self._generator)
+        except StopAsyncIteration:
+            self._stop_sampling.set()
+            self._sampler.join()
+            self.benchmark = LlmBenchmark(
+                time=time.time() - self._start_t,
+                time_to_first_token=self._inference_times[0],
+                tokens_per_second=len(self._inference_times[1:])
+                / sum(self._inference_times[1:]),
+                cpu=AggregatedStats.from_series(self._cpu_samples),
+                memory=AggregatedStats.from_series(self._memory_samples),
+                chat_template_size=0,
+            )
+            raise
         else:
-            inference_times.append(time.time() - start_t)
-            start_t = time.time()
-            items.append(item)
+            self._inference_times.append(time.time() - self._start_t)
+            self._start_t = time.time()
+            return item
 
-    stop_sampling.set()
-    sampler.join()
 
-    return items, LlmBenchmark(
-        time=time.time() - start_t,
-        time_to_first_token=inference_times[0],
-        tokens_per_second=len(inference_times[1:]) / sum(inference_times[1:]),
-        cpu=AggregatedStats.from_series(cpu_samples),
-        memory=AggregatedStats.from_series(memory_samples),
-        chat_template_size=0,
-    )

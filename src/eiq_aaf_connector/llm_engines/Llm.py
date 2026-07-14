@@ -16,18 +16,18 @@ import threading
 import time
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import Generator, Sequence
+from collections.abc import AsyncGenerator, Sequence
 from enum import Enum
 from typing import Any, Protocol
 
 from fastapi import HTTPException, status
 from optimum.ara import AraGenerationConfig, AraModelForCausalLM
 from torch import Tensor as TorchTensor
-from transformers.generation.streamers import TextIteratorStreamer
+from transformers.generation.streamers import AsyncTextIteratorStreamer
 from transformers.models.auto.tokenization_auto import AutoTokenizer
 
 from ..config.LoggerConfig import get_logger
-from ..models.benchmark import run_benchmark
+from ..models.benchmark import BenchmarkedStream, LlmBenchmark
 from ..models.llm_params import LLMParams
 from ..models.models import (
     ChatMessage,
@@ -207,17 +207,18 @@ class Llm(ABC):
     def prepare_input(self, request: ChatRequest) -> tuple:
         pass
 
-    def response_generator(
+    async def response_generator(
         self,
         inputs: dict,
         generation_config: AraGenerationConfig,
         tools_schema: str | None = None,
-    ) -> Generator[str]:
+    ) -> AsyncGenerator[str]:
         """
-        Generate streaming response tokens from the model given inputs.
+        Asynchronously generate streaming response tokens from the model.
 
         Args:
             inputs (dict): The tokenized inputs for the model
+            generation_config (AraGenerationConfig): Generation configuration
             tools_schema (str): JSON schema for tool calling validation
 
         Yields:
@@ -229,7 +230,9 @@ class Llm(ABC):
             self._create_tool_logits_processor(tools_schema) if tools_schema else None
         )
 
-        streamer = TextIteratorStreamer(self.tokenizer, skip_special_tokens=True, skip_prompt=True, timeout=120.0)
+        streamer = AsyncTextIteratorStreamer(
+            self.tokenizer, skip_special_tokens=True, skip_prompt=True, timeout=120.0
+        )
 
         # Generate with streaming
         generation_kwargs = {
@@ -279,16 +282,13 @@ class Llm(ABC):
                 # Check if thread died unexpectedly
                 if not thread.is_alive() and thread_exception is None:
                     # Thread finished, get remaining tokens and break
-                    for remaining_token in streamer:
-                        logger.debug(remaining_token)
+                    async for remaining_token in streamer:
                         yield remaining_token
                     break
 
                 try:
-                    text_token = next(streamer)
-                    logger.debug(text_token)
-                    yield text_token
-                except StopIteration:
+                    yield await anext(streamer)
+                except StopAsyncIteration:
                     # Normal end of generation
                     break
                 except TimeoutError:
@@ -301,15 +301,17 @@ class Llm(ABC):
             if thread_exception is not None:
                 raise thread_exception
 
-    def get_full_response(self, request: ChatRequest, llm_params: LLMParams, do_benchmark: bool = False) -> ChatResponse:
+    async def get_full_response(self, request: ChatRequest, llm_params: LLMParams, do_benchmark: bool = False) -> ChatResponse:
         """
         Generate a complete response for the given chat request.
 
         Args:
             request (ChatRequest): The chat request containing messages and tools
+            llm_params (LLMParams): The LLM parameters for generation
+            do_benchmark (bool): Whether to run benchmarking
 
         Returns:
-            ChatMessage: The parsed response message from the model
+            ChatResponse: The parsed response from the model
         """
         if not self.model:
             logger.warning(f"Model {self.name} is not loaded")
@@ -332,15 +334,16 @@ class Llm(ABC):
             tools_schema=tools_schema,
         )
 
-        benchmark = None
         if do_benchmark:
-            tokens, benchmark = run_benchmark(token_generator)
-            benchmark.chat_template_size = self.chat_template_size()
-            logger.info(f"Benchmark: {benchmark.model_dump(mode="json")}")
+            benchmarked_stream = BenchmarkedStream(token_generator)
+            response = "".join([token async for token in benchmarked_stream])
 
-            response = "".join(tokens)
+            benchmark = benchmarked_stream.benchmark
+            assert isinstance(benchmark, LlmBenchmark)
+            benchmark.chat_template_size = self.chat_template_size()
+            logger.info(f"Benchmark: {benchmark.model_dump(mode='json')}")
         else:
-            response = "".join(token_generator)
+            response = "".join([token async for token in token_generator])
 
         if isinstance(self.model._num_input_tokens, TorchTensor):
             num_input_tokens = int(self.model._num_input_tokens.numel())  # total elements
@@ -361,7 +364,7 @@ class Llm(ABC):
             ),
         )
 
-    def get_response_stream(self, request: ChatRequest, llm_params: LLMParams) -> Generator[str, Any]:
+    async def get_response_stream(self, request: ChatRequest, llm_params: LLMParams) -> AsyncGenerator[str, Any]:
         """
         Generate a streaming response for the given chat request.
 
@@ -411,7 +414,7 @@ class Llm(ABC):
             logger.warning("""Per-token streaming is not supported for Non-Native Tool parsers. Full response will be streamed in a single chunk.
                               To get full streaming functionality, either disable tool calling for this model or use one which supports Native Tool Parsing.
                            """)
-            response = self.get_full_response(request, llm_params)
+            response = await self.get_full_response(request, llm_params)
             response = response.choices[0].message
 
             if response.content == "":
@@ -474,7 +477,7 @@ class Llm(ABC):
         state = GenerationState.TEXT
         current_response = ""
 
-        for response_token in response_generator:
+        async for response_token in response_generator:
             current_response += response_token
 
             if self.tool_parser:
