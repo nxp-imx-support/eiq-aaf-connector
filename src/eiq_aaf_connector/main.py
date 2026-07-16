@@ -173,7 +173,7 @@ async def chat_completions(req: ChatRequest):
         )
 
     try:
-        llm_params = get_settings().server_config.llm_params.with_overrides(
+        llm_params = model.model_llm_params.with_overrides(
             overrides=req.llm_params,
         ).with_postprocessing_mode(
             mode=req.post_processing_strategy,
@@ -197,18 +197,6 @@ async def chat_completions(req: ChatRequest):
 
     if cached_response:
         return cached_response
-
-    try:
-        llm_params = get_settings().server_config.llm_params.with_overrides(
-            overrides=req.llm_params,
-        ).with_postprocessing_mode(
-            mode=req.post_processing_strategy,
-        )
-    except ValidationError as e:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=str(e),
-        ) from e
 
     try:
         if req.stream:

@@ -56,6 +56,7 @@ class Llm(ABC):
         model_description: str,
         max_prompt_size: int,
         server_config: ServerConfig,
+        model_llm_params: Optional[dict[str, int | float ]] = None,
         tool_calling: str = "no",
         llm_path: str = "",
         tokenizer_path: str = "",
@@ -94,6 +95,7 @@ class Llm(ABC):
         self.model_type = model_type
         self.supports_semantic_cache = False
         self.ara_endpoint = ara_endpoint
+        self.model_llm_params: LLMParams = server_config.llm_params.with_overrides(model_llm_params)
 
         #For QwenVL image or video temp files tracking
         self.temp_files = []
