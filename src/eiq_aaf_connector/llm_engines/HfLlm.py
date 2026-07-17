@@ -10,14 +10,14 @@
 #
 
 import json
-from typing import override
+from typing import cast, override
 
 from optimum.ara import AraGenerationConfig, AraModelForCausalLM
 
 from ..config.LoggerConfig import get_logger
 from ..models.function_schema_models import FunctionSchemaCollection
 from ..models.models import ChatRequest, TextContentPart
-from .Llm import Llm
+from .Llm import Llm, ShapedTensor
 
 logger = get_logger(__name__)
 
@@ -65,6 +65,18 @@ class HfLlm(Llm):
         request.messages = parsed_messages
 
         return request
+
+    def chat_template_size(self) -> int:
+        return cast(
+            ShapedTensor,
+            self.tokenizer.apply_chat_template(
+                conversation=[{"role": "user", "content": ""}],
+                add_generation_prompt=True,
+                tokenize=True,
+                return_tensors="pt",
+                return_dict=False,
+            ),
+        ).shape[1]
 
     @override
     def prepare_input(self, request: ChatRequest) -> tuple:

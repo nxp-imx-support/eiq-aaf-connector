@@ -16,9 +16,9 @@ import threading
 import time
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from enum import Enum
-from typing import Any
+from typing import Any, Protocol
 
 from fastapi import HTTPException, status
 from optimum.ara import AraGenerationConfig, AraModelForCausalLM
@@ -27,6 +27,7 @@ from transformers.generation.streamers import TextIteratorStreamer
 from transformers.models.auto.tokenization_auto import AutoTokenizer
 
 from ..config.LoggerConfig import get_logger
+from ..models.benchmark import run_benchmark
 from ..models.llm_params import LLMParams
 from ..models.models import (
     ChatMessage,
@@ -47,6 +48,9 @@ from .ToolParsers import NativeToolParser, ToolParserFactory
 
 logger = get_logger(__name__)
 
+class ShapedTensor(Protocol):
+    @property
+    def shape(self) -> Sequence[int]: ...
 
 class Llm(ABC):
 
@@ -197,6 +201,9 @@ class Llm(ABC):
         return parsed_response
 
     @abstractmethod
+    def chat_template_size(self) -> int: ...
+
+    @abstractmethod
     def prepare_input(self, request: ChatRequest) -> tuple:
         pass
 
@@ -294,7 +301,7 @@ class Llm(ABC):
             if thread_exception is not None:
                 raise thread_exception
 
-    def get_full_response(self, request: ChatRequest, llm_params: LLMParams) -> ChatResponse:
+    def get_full_response(self, request: ChatRequest, llm_params: LLMParams, do_benchmark: bool = False) -> ChatResponse:
         """
         Generate a complete response for the given chat request.
 
@@ -315,16 +322,26 @@ class Llm(ABC):
 
         logger.debug(f"Request parameters: {llm_params}")
 
-        # Generate full response
-        response = "".join(
-            self.response_generator(
-                inputs=inputs,
-                generation_config=self._ara_generation_config_with_overrides(
-                    llm_params=llm_params
-                ),
-                tools_schema=tools_schema,
-            )
+        generation_config = self._ara_generation_config_with_overrides(
+            llm_params=llm_params
         )
+
+        token_generator = self.response_generator(
+            inputs=inputs,
+            generation_config=generation_config,
+            tools_schema=tools_schema,
+        )
+
+        benchmark = None
+        if do_benchmark:
+            tokens, benchmark = run_benchmark(token_generator)
+            benchmark.chat_template_size = self.chat_template_size()
+            logger.info(f"Benchmark: {benchmark.model_dump(mode="json")}")
+
+            response = "".join(tokens)
+        else:
+            response = "".join(token_generator)
+
         if isinstance(self.model._num_input_tokens, TorchTensor):
             num_input_tokens = int(self.model._num_input_tokens.numel())  # total elements
         else:

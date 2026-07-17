@@ -14,7 +14,7 @@ import json
 import os
 import tempfile
 import platform
-from typing import override
+from typing import override, cast
 
 from fastapi import HTTPException, status
 from optimum.ara import (
@@ -37,7 +37,7 @@ from ..models.models import (
     TextContentPart,
     VideoContentPart,
 )
-from .Llm import Llm
+from .Llm import Llm, ShapedTensor
 from ..model_utils.video_processing import execute_gst_pipeline
 
 logger = get_logger(__name__)
@@ -217,6 +217,19 @@ class QwenVL(Llm):
             tmp_file.write(binary_data)
         self.temp_files.append(file_path)
         return file_path
+
+    @override
+    def chat_template_size(self) -> int:
+        return cast(
+            ShapedTensor,
+            self.ImageProcessor.apply_chat_template(
+                conversation=[{"role": "user", "content": ""}],
+                add_generation_prompt=True,
+                tokenize=True,
+                return_tensors="pt",
+                return_dict=False,
+            ),
+        ).shape[1]
 
     @override
     def prepare_input(self, request: ChatRequest) -> tuple:
