@@ -283,11 +283,14 @@ class Llm(ABC):
                 if not thread.is_alive() and thread_exception is None:
                     # Thread finished, get remaining tokens and break
                     async for remaining_token in streamer:
+                        logger.debug(remaining_token)
                         yield remaining_token
                     break
 
                 try:
-                    yield await anext(streamer)
+                    text_token  = await anext(streamer)
+                    logger.debug(text_token)
+                    yield text_token 
                 except StopAsyncIteration:
                     # Normal end of generation
                     break
@@ -384,10 +387,16 @@ class Llm(ABC):
             else:
                 try:
                     model_tool_call = json.loads(current_response)
+                    raw_args = model_tool_call.get("arguments", {})
+                    # Arguments may be a pre-serialized JSON string (model-dependent)
+                    if isinstance(raw_args, str):
+                        arguments_str = raw_args
+                    else:
+                        arguments_str = json.dumps(raw_args)
                     tool_call = ChatMessageToolCall(
                         function=ChatMessageFunction(
-                            name=model_tool_call["name"],  # Now safe to use direct access
-                            arguments=json.dumps(model_tool_call.get("arguments", {})),
+                            name=model_tool_call["name"],
+                            arguments=arguments_str,
                         )
                     )
                     delta = ChunkDelta(tool_calls=[tool_call])

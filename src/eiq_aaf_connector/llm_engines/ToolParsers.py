@@ -35,10 +35,16 @@ class ToolParser(ABC):
     def parse_response(self, response: str) -> ChatMessage:
         try:
             model_tool_call = json.loads(response.replace("\\", ""))
+            raw_args = model_tool_call.get("arguments", {})
+            # Arguments may be a pre-serialized JSON string (model-dependent)
+            if isinstance(raw_args, str):
+                arguments_str = raw_args
+            else:
+                arguments_str = json.dumps(raw_args)
             tool_call = ChatMessageToolCall(
                 function=ChatMessageFunction(
                     name=model_tool_call["name"],
-                    arguments=json.dumps(model_tool_call.get("arguments", {})),
+                    arguments=arguments_str,
                 )
             )
             parsed_response = ChatMessage(role="assistant", content="", tool_calls=[tool_call])

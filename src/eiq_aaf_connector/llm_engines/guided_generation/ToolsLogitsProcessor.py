@@ -27,10 +27,13 @@ class ToolsLogitsProcessor(OutlinesLogitsProcessor):
         self.tool_call_tag = tool_call_tag
         self.tool_call_schema = tool_call_schema
         self.is_active = False
+        # Rolling buffer used to detect multi-token start tags
+        self._token_buffer = ""
 
     @override
     def reset_guide(self):
         self.is_active = False
+        self._token_buffer = ""
         return super().reset_guide()
 
     @override
@@ -47,14 +50,26 @@ class ToolsLogitsProcessor(OutlinesLogitsProcessor):
         if not self.is_active:
             token = np.argmax(scores, axis=-1, keepdims=True).astype("int32")
 
-            if self.tokenizer.decode(token[0]) == self.tool_call_tag:
+            # Accumulate tokens to detect multi-token start tags
+            self._token_buffer += self.tokenizer.decode(token[0])
+
+            # Keep the buffer bounded to the tag length
+            tag_len = len(self.tool_call_tag)
+            if len(self._token_buffer) > tag_len * 2:
+                self._token_buffer = self._token_buffer[-tag_len:]
+
+            if self._token_buffer.endswith(self.tool_call_tag):
                 logger.debug("Got start tag!")
                 self.is_active = True
+                self._token_buffer = ""
+                super().reset_guide()
+
             return token
 
         if self.guide.is_finished():
             self.is_active = False
-            return np.array(self.tokenizer.encode("</tool_call>"))
+            end_tag_ids = self.tokenizer.encode("</tool_call>", add_special_tokens=False)
+            return np.array(end_tag_ids[:1], dtype="int32")
 
         masked_scores = self.apply_mask(scores)
 
