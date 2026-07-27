@@ -21,7 +21,7 @@ authors = [
     { name = "Alberto Alvarez", email = "alberto.alvarez@nxp.com" },
     { name = "Juan Jorge Mendoza", email = "juanjorge.mendoza@nxp.com" },
 ]
-requires-python = ">=3.12"
+requires-python = ">=3.13"
 dependencies = [
     "fastapi>=0.115.12",
     "regex==2026.2.28",
@@ -29,13 +29,14 @@ dependencies = [
     "jinja2==3.1.6",
     "uvicorn>=0.34.2",
     "outlines-core>=0.2.13",
-    "torch>=2.6.0",
-    "pillow>=12.0.0",
+    "torch==2.9.0",
+    "pillow==12.1.1",
     "qwen-vl-utils>=0.0.11",
+    "torchvision>=0.21.0",
     "opencv-python>=4.12.0.88",
     "soundfile>=0.13.1",
     "librosa>=0.11.0",
-    "optimum-ara>=2.1.1",
+    "optimum-ara>=1.0.0",
     "sentence-transformers>=5.2.0",
     "pydantic-settings>=2.13.1",
 ]
@@ -50,7 +51,7 @@ env_files = [".env"]
 package = true
 
 [tool.uv.sources]
-optimum-ara = { path = "/usr/share/python-wheels/optimum_ara-2.1.1-py3-none-any.whl" }
+optimum-ara = { path = "/usr/share/python-wheels/optimum_ara-1.0.0-py3-none-any.whl" }
 
 # =============================================================================
 # RUFF - Linting & Formatting
