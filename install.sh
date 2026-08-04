@@ -201,7 +201,7 @@ section "Creating systemd service..."
 cat > /etc/systemd/system/eiq-aaf-connector.service << EOF
 [Unit]
 Description=eIQ AAF Connector Service
-After=network.target rt-sdk-ara2.service
+After=network.target ara2-device.target
 
 [Service]
 Type=simple
@@ -212,6 +212,13 @@ Restart=on-failure
 RestartSec=5s
 StandardOutput=journal
 StandardError=journal
+
+# Block systemctl start/restart until uvicorn actually binds port 8000 and
+# serves /v1/models. Connector spends ~30s loading the model to the NPU
+# before binding; without this gate, "active" returns instantly while curl
+# still fails with "connection refused" for half a minute.
+ExecStartPost=/bin/sh -c 'for i in \$(seq 1 120); do curl -sf http://127.0.0.1:8000/v1/models >/dev/null && exit 0; sleep 1; done; exit 1'
+TimeoutStartSec=180
 
 [Install]
 WantedBy=multi-user.target
