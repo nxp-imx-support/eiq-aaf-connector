@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     )
 
     dv_tgt_root: Path = Field(
-        default=Path("/usr/share/rt-sdk-ara240/"),
+        default=Path("/usr/libexec/ara2/"),
         description="Path to ARA SDK root",
         validation_alias=AliasChoices(
             "DV_TGT_ROOT",
