@@ -190,7 +190,7 @@ uv venv "/usr/share/eiq/aaf-connector/venv"
 source "/usr/share/eiq/aaf-connector/venv/bin/activate"
 
 section "Installing dependencies in venv"
-uv pip install --no-progress /usr/share/python-wheels/optimum_ara-1.0.1-py3-none-any.whl
+uv pip install --no-progress /usr/share/python-wheels/optimum_ara-1.1.0-py3-none-any.whl
 uv pip install --no-progress /usr/share/python-wheels/eiq_aaf_connector-2.2-py3-none-any.whl
 success "Python packages installed"
 

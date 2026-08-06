@@ -51,7 +51,7 @@ env_files = [".env"]
 package = true
 
 [tool.uv.sources]
-optimum-ara = { path = "/usr/share/python-wheels/optimum_ara-1.0.1-py3-none-any.whl" }
+optimum-ara = { path = "/usr/share/python-wheels/optimum_ara-1.1.0-py3-none-any.whl" }
 
 # =============================================================================
 # RUFF - Linting & Formatting

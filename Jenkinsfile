@@ -267,7 +267,7 @@ JSONEOF
                     sh "mkdir -p logs"
 
                     sh '''
-                        uv add --dev ./deps/optimum_ara-1.0.1-py3-none-any.whl
+                        uv add --dev ./deps/optimum_ara-1.1.0-py3-none-any.whl
                         uv sync --dev
                     '''
 
