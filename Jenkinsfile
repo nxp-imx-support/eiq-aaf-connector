@@ -82,7 +82,7 @@ pipeline {
                         cd ${APP_DIR}
                         tar -xzf ${SUBPROJECT}_${BUILD_NUMBER}.tar.gz
                         rm ${SUBPROJECT}_${BUILD_NUMBER}.tar.gz
-                        uv sync --dev
+                        uv sync --reinstall --dev
                     """)
                 }
             }
@@ -100,7 +100,7 @@ pipeline {
                         remoteExec("""
                             set -e
                             cd ${APP_DIR}
-                            ${envVars}uv run tox -e built --result-json test-results/tox-result.json 2>&1 | tee tox-output.log
+                            ${envVars}uv run tox -e built --recreate --result-json test-results/tox-result.json 2>&1 | tee tox-output.log
                         """)
                     } catch (Exception e) {
                         testExitCode = 1
@@ -110,7 +110,7 @@ pipeline {
                         collectTestArtifacts()
 
                         // Cleanup
-                        remoteExec("pkill -9 connector || true")
+                        killConnector()
 
                         if (testExitCode != 0) {
                             error("Tests failed")
@@ -215,7 +215,8 @@ PYTHON_EOF
                         // Start connector in background with proper detachment
                         remoteExec("""
                             source /usr/share/eiq/aaf-connector/venv/bin/activate
-                            nohup connector > ${APP_DIR}/connector.log 2>&1 &
+                            nohup connector </dev/null >${APP_DIR}/connector.log 2>&1 &
+                            disown
                             sleep 10
                         """)
 
@@ -249,7 +250,7 @@ JSONEOF
                         """)
                     } finally {
                         // Always stop connector after test
-                        remoteExec("pkill -9 connector || true")
+                        killConnector()
 
                         // Optionally collect connector logs
                         remoteCopy(
@@ -378,7 +379,7 @@ JSONEOF
             // Ensure resources are freed even if post fails
             script {
                 try {
-                    remoteExec("pkill -9 connector || true")
+                    killConnector()
                     remoteExec("rm -rf ${APP_DIR} || true")
                 } catch (Exception e) {
                     echo "Cleanup warning: ${e.message}"
@@ -391,7 +392,17 @@ JSONEOF
 // Helper functions for cleaner SSH operations
 def remoteExec(String command) {
     sh """
-        ssh ${SSH_OPTS} ${TARGET_USER}@${TARGET_IP} "${command}"
+        ssh -n ${SSH_OPTS} ${TARGET_USER}@${TARGET_IP} "${command}"
+    """
+}
+
+// Kill the connector on the board without ever hanging the pipeline.
+// A client-side `timeout` bounds the ssh call in case a lingering
+// connector child keeps the SSH channel's stdout/stderr open, which
+// would otherwise block ssh from returning until EOF.
+def killConnector() {
+    sh """
+        timeout 30 ssh ${SSH_OPTS} ${TARGET_USER}@${TARGET_IP} "pkill -9 -f connector </dev/null >/dev/null 2>&1 || true" </dev/null || true
     """
 }
 

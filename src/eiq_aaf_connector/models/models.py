@@ -222,7 +222,7 @@ class LlmConfig(BaseModel):
     #    "frequency_penalty": 1.12,
     #    "suppress_penalty": 100.0
 
-    llm_params: Optional[dict[str, int | float ]] = None
+    llm_params: dict[str, int | float] | None = None
 
 
 class SemanticCacheConfig(BaseModel):

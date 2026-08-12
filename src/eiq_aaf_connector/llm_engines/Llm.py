@@ -61,7 +61,7 @@ class Llm(ABC):
         model_description: str,
         max_prompt_size: int,
         server_config: ServerConfig,
-        model_llm_params: Optional[dict[str, int | float ]] = None,
+        model_llm_params: dict[str, int | float] | None = None,
         tool_calling: str = "no",
         llm_path: str = "",
         tokenizer_path: str = "",
