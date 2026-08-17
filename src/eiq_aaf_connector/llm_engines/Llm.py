@@ -215,7 +215,7 @@ class Llm(ABC):
             self._create_tool_logits_processor(tools_schema) if tools_schema else None
         )
 
-        streamer = TextIteratorStreamer(self.tokenizer, skip_special_tokens=True, timeout=120.0)
+        streamer = TextIteratorStreamer(self.tokenizer, skip_special_tokens=True, skip_prompt=True, timeout=120.0)
 
         # Generate with streaming
         generation_kwargs = {
