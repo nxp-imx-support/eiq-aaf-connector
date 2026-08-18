@@ -33,7 +33,7 @@ dependencies = [
     "pillow==12.0.0",
     "qwen-vl-utils>=0.0.11",
     "torchvision>=0.21.0",
-    "opencv-python-headless>=4.12.0.88",
+    "opencv-python-headless>=4.11.0.86",
     "soundfile>=0.13.1",
     "librosa>=0.11.0",
     "optimum-ara>=1.0.0",
@@ -59,7 +59,7 @@ optimum-ara = { path = "/usr/share/python-wheels/optimum_ara-1.1.1-py3-none-any.
 # =============================================================================
 [tool.ruff]
 line-length = 100
-target-version = "py314"
+target-version = "py312"
 exclude = ["local_cache", "build", ".tox", ".venv", "__pycache__"]
 
 [tool.ruff.lint]
