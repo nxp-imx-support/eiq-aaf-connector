@@ -15,7 +15,7 @@ This document provides detailed instructions for building the Debian package for
 - `dpkg-dev` - Debian package development tools
 - `debhelper` - helper programs for debian/rules
 - `dh-python` - Debian packaging tools for Python
-- `python3` (>= 3.13) - Python interpreter
+- `python3` (>= 3.12) - Python interpreter
 - `uv` - Modern Python package and project manager
 
 ## Quick Build
