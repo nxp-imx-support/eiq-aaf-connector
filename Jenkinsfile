@@ -35,6 +35,9 @@ pipeline {
         ARCH = "arm64"
         SSH_OPTS = "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -o ServerAliveInterval=60"
         ALLOW_CONCURRENT_BUILDS = allowConcurrentBuilds()
+        // Force uv to use the interpreter already present on the board
+        UV_PYTHON_PREFERENCE = "only-system"
+        UV_PYTHON_DOWNLOADS = "never"
     }
 
     stages {
@@ -82,7 +85,7 @@ pipeline {
                         cd ${APP_DIR}
                         tar -xzf ${SUBPROJECT}_${BUILD_NUMBER}.tar.gz
                         rm ${SUBPROJECT}_${BUILD_NUMBER}.tar.gz
-                        uv sync --reinstall --dev
+                        UV_PYTHON_PREFERENCE=only-system UV_PYTHON_DOWNLOADS=never uv sync --reinstall --dev
                     """)
                 }
             }
