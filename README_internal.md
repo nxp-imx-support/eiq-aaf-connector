@@ -7,7 +7,6 @@
 The ARA Runtime SDK must be installed on the board.
 
 *Note:* It is highly recommended to use ssh instead of the serial port when running the uv commands.
-*NOTE for HF-API models:* The DV_TGT_ROOT variable needs to be set to the Kinara SDK installation directory. We suggest using a .env file to set it.
 
 ## Instructions
 

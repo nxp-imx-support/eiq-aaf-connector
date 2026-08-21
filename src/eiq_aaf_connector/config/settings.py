@@ -25,14 +25,6 @@ class Settings(BaseSettings):
         env_prefix="EIQ_CONNECTOR_",
     )
 
-    dv_tgt_root: Path = Field(
-        default=Path("/usr/libexec/ara2/"),
-        description="Path to ARA SDK root",
-        validation_alias=AliasChoices(
-            "DV_TGT_ROOT",
-        ),
-    )
-
     server_config_path: Path = Field(
         default=Path("./config/server_config.json"),
         description="Path to custom server configuration JSON",
@@ -45,9 +37,6 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_paths(self) -> Self:
-        if not self.dv_tgt_root.exists():
-            raise ValueError(f"Path to ARA SDK root does not exist: {self.dv_tgt_root}")
-
         if not self.server_config_path.exists() and not self.server_config_path_installed.exists():
             raise ValueError(
                 f"Server config file not found at any: {self.server_config_path}, {self.server_config_path_installed}"
