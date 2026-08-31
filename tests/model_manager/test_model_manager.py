@@ -237,6 +237,7 @@ class TestModelManagerLoadModel:
         assert params["model_type"] == "custom_type"
         assert "server_config" in params
         assert params["model_llm_params"] == expected_llm_params
+        assert params["ara_endpoint"] == 0
         assert len(params) == 10
 
     def test_load_model_background_tasks_none_explicitly(self):
