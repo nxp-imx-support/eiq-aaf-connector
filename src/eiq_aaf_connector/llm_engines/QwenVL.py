@@ -22,6 +22,8 @@ from optimum.ara import (
     AraQwen2_5_ImageForConditionalGeneration,
     AraQwen2_5_VLForConditionalGeneration,
     QwenVLProcessor,
+    AraQwen2_5MultiModalConfig,
+    AraQwen2_5_MultiModalForConditionalGeneration
 )
 from PIL import Image
 from qwen_vl_utils import process_vision_info
@@ -56,10 +58,19 @@ class QwenVL(Llm):
     def load_model(self) -> None:
         """Load the HuggingFace model and set up generation config."""
         try:
-            if self.model_type == "qwen_vl_video":
-                self.model = AraQwen2_5_VLForConditionalGeneration.from_pretrained(self.model_path, device_map=self.ara_endpoint)
-            elif self.model_type == "qwen_vl_image":
-                self.model = AraQwen2_5_ImageForConditionalGeneration.from_pretrained(self.model_path, device_map=self.ara_endpoint)
+            # Load the multimodal model config explicitly and pass it to
+            # from_pretrained. If config= is omitted, HF auto-resolves the
+            # config to AraQwen2_5VLConfig, which does not define
+            # sys_pad_token_id and breaks the multimodal generate path.
+            if self.model_type in ("qwen_vl_video", "qwen_vl_image", "qwen_vl_multimodal"):
+                model_config = AraQwen2_5MultiModalConfig.from_pretrained(
+                    f"{self.model_path}/config.json"
+                )
+                self.model = AraQwen2_5_MultiModalForConditionalGeneration.from_pretrained(
+                    self.model_path,
+                    config=model_config,
+                    device_map=self.ara_endpoint,
+                )
 
             if self.model_path:
                 self.processor = QwenVLProcessor(model_id=f"{self.model_path}/tokenizer")
@@ -70,6 +81,7 @@ class QwenVL(Llm):
             self.ImageProcessor = AutoProcessor.from_pretrained(f"{self.model_path}/tokenizer")
             self.VisionProcessor = process_vision_info
 
+            # Generation (sampling) config is distinct from the model config.
             self.generation_config = AraGenerationConfig.from_pretrained(self.model_path)
             self._ready = True
             logger.info(f"Model {self._name} loaded successfully")
@@ -252,7 +264,7 @@ class QwenVL(Llm):
                 detail="Video or image content is required for QwenVL model"
             )
 
-        # Check if we are actually process the correct media type.
+        # Check if we are actually processing the correct media type.
         if self.model_type == "qwen_vl_video" and last_image_url:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -281,7 +293,10 @@ class QwenVL(Llm):
                         content_list.append({"type": "text", "text": part.text})
                 conversation.append({"role": msg.role, "content": content_list})
 
-        # Check if it's a data URI or a file path
+        # Build the media content block (video or image) and append it to the
+        # last conversation turn. Both modalities then flow through the SAME
+        # inference path (apply_chat_template -> process_vision_info -> processor)
+        # This keeps video, image, and text-only inference on one unified code path.
         if latest_video:
             if latest_video.startswith("data:"):
                 # Handle data URI
@@ -320,9 +335,6 @@ class QwenVL(Llm):
                 }
             )
 
-            processed_inputs = self.processor(conversation=conversation, video_path=latest_video, prompt="")
-
-        # Process images if present (and no video)
         elif last_image_url:
             # Only process the last image (multiple images not supported)
             # Handle data URI or file path
@@ -338,28 +350,31 @@ class QwenVL(Llm):
                     detail=f"Requested image does not exist: {image_path}"
                 )
 
-            # Preprocess the image
+            # Preprocess the image (resize to 336x336) and reference the file path.
             preprocessed_image = self.preprocess_image(image_path)
-            # Preparation for inference
-            # Just pass last conversation since currently multiple conversations are not supported
             conversation[-1]["content"].append(
                 {
                     "type": "image",
                     "image": preprocessed_image,
+                    "resized_height": 336,
+                    "resized_width": 336,
                 }
             )
 
-            text = self.ImageProcessor.apply_chat_template(
-                conversation, tokenize=False, add_generation_prompt=True
-            )
-            image_inputs, video_inputs = self.VisionProcessor(conversation)
-            processed_inputs = self.ImageProcessor(
-                text=[text],
-                images=image_inputs,
-                videos=video_inputs,
-                padding=True,
-                return_tensors="pt",
-            )
+        # Unified inference preparation for all modalities.
+        text = self.ImageProcessor.apply_chat_template(
+            conversation, tokenize=False, add_generation_prompt=True
+        )
+        # process_vision_info returns image_inputs and video_inputs
+        vision_info = self.VisionProcessor(conversation)
+        image_inputs, video_inputs = vision_info[0], vision_info[1]
+        processed_inputs = self.ImageProcessor(
+            text=[text],
+            images=image_inputs,
+            videos=video_inputs,
+            padding=True,
+            return_tensors="pt",
+        )
 
         self._cleanup_temp_files()
 

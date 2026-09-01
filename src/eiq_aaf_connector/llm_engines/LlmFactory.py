@@ -23,7 +23,9 @@ class LlmFactory:
         "text": HfLlm,
         # The difference would be inside the class, class will check its own type to know if load image or vl processor
         "qwen_vl_video": QwenVL,
-        "qwen_vl_image": QwenVL, 
+        "qwen_vl_image": QwenVL,
+        # Accepts both video and image input
+        "qwen_vl_multimodal": QwenVL,
     }
 
     @staticmethod
