@@ -98,22 +98,25 @@ class QwenVL(Llm):
         encoder = None
         encoder_params = None
 
+        # opencv_fallback now available both for  hw and non-hw accelerated paths
+        from ..model_utils.video_processing import opencv_fallback
+
         if "imx95" in platform_name:
             decoder = 'v4l2h264dec'
             encoder = 'v4l2h264enc'
             # h264_i_frame_period=1 forces all-I-frames (GOP=1) so the encoder
             # holds no reference frames internally and flushes exactly the frames
             # it received from identity eos-after=16, preventing extra frames on EOS.
-            encoder_params = 'extra-controls="encode,video_bitrate=2000000,h264_i_frame_period=1"'
+            encoder_params = ['extra-controls=encode,video_bitrate=2000000,h264_i_frame_period=1']
         elif "imx8mp" in platform_name:
             decoder = 'vpudec'
             encoder = 'vpuenc_h264'
             # gop-size=1 forces all-I-frames for the same reason as above.
-            encoder_params = 'bitrate=2000000 gop-size=1'
+            encoder_params = ['bitrate=2000000', 'gop-size=1']
         else:
             # Use OpenCV fallback
-            from ..model_utils.video_processing import opencv_fallback
             return opencv_fallback(input_path, preprocessed_video_path)
+
 
         # Build GStreamer pipeline.
         # identity eos-after=17 is placed after h264parse so the frame count is
@@ -132,8 +135,9 @@ class QwenVL(Llm):
             'video/x-raw,width=336,height=336', '!',
             'videorate', '!',
             'video/x-raw,framerate=2/1', '!',
-            encoder, encoder_params, '!',
+            encoder, *encoder_params, '!',
             'h264parse', '!',
+
             'identity', 'eos-after=17', '!',
             'mp4mux', '!',
             'filesink', f'location={preprocessed_video_path}'
