@@ -15,7 +15,6 @@ Package: eiq-aaf-connector
 Architecture: all
 Depends: ${python3:Depends},
          ${misc:Depends},
-         imx-nxp-ara2,
          python3,
          python3-pip
 Description: eIQ AAF Connector - OpenAI Compatible server for LLMs
