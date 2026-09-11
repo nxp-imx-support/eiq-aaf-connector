@@ -45,6 +45,14 @@
             "enabled": false
         },
         {
+            "name": "qwen3-4b",
+            "description": "Qwen3 4B Instruct Unimodal model",
+            "type": "text",
+            "tool_calling": "native",
+            "max_prompt_size": 2047,
+            "enabled": false
+        },
+        {
             "name": "Qwen2.5-VL-7B-Instruct",
             "description": "Qwen2.5-VL 7B instance with vision and language capabilities.",
             "type": "qwen_vl_video",
