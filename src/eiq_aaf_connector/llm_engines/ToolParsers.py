@@ -11,10 +11,13 @@
 
 import json
 import re
+import uuid
 from abc import ABC, abstractmethod
-from typing import override
+from collections.abc import AsyncIterable, AsyncIterator
+from typing import Iterable, Iterator, override
 
 from fastapi import HTTPException
+
 
 from ..config.LoggerConfig import get_logger
 from ..models.models import (
@@ -26,6 +29,170 @@ from ..models.models import (
 
 logger = get_logger(__name__)
 
+# Event kinds yielded by ``iter_stream_tool_events`` while scanning a streamed
+# token sequence. A TEXT event carries a piece of ordinary answer content; a
+# TOOL_CALL event carries the raw JSON payload found between the tool-call tags.
+STREAM_TEXT = "text"
+STREAM_TOOL_CALL = "tool_call"
+
+
+def new_tool_call_id() -> str:
+    """Return a fresh OpenAI-style tool-call id (e.g. ``call_ab12...``)."""
+    return f"call_{uuid.uuid4().hex}"
+
+
+def _partial_tag_suffix_len(buffer: str, tag: str) -> int:
+    """Length of the longest suffix of ``buffer`` that is a prefix of ``tag``.
+
+    Used while streaming so we never flush text that might turn out to be the
+    beginning of a tool-call tag split across tokens. For example, with
+    tag ``<tool_call>`` and buffer ``"hi <tool"``, this returns 5 so ``"<tool"``
+    is held back until the next token confirms or denies a real tag.
+    """
+    max_k = min(len(buffer), len(tag) - 1)
+    for k in range(max_k, 0, -1):
+        if buffer.endswith(tag[:k]):
+            return k
+    return 0
+
+
+def iter_stream_tool_events(
+    tokens: Iterable[str], start_tag: str, end_tag: str
+) -> Iterator[tuple[str, str]]:
+    """Scan a stream of decoded tokens into text and tool-call events.
+
+    Yields ``(STREAM_TEXT, text)`` for content outside tool-call tags and
+    ``(STREAM_TOOL_CALL, payload)`` for the raw JSON between each
+    ``start_tag`` ... ``end_tag`` pair. This is a pure function over a token
+    iterator (no model dependency) so the streaming tool-call logic can be unit
+    tested directly.
+
+    It is robust to the two ways the old state machine failed:
+      * multiple tool calls in one message - every start/end pair is emitted,
+        not just the first (the scanner returns to text mode after each end);
+      * tags glued to surrounding text within a single token (e.g. a token
+        ``"</tool_call>\\n"``) - detection scans the accumulated buffer for the
+        tag anywhere, rather than requiring the buffer to start/end with it.
+
+    Unterminated trailing content (a start tag with no matching end tag) is
+    emitted as text, including the start tag, so nothing is silently dropped.
+    """
+    buffer = ""
+    in_tool = False
+
+    for token in tokens:
+        buffer += token
+        progressed = True
+        while progressed:
+            progressed = False
+            if not in_tool:
+                idx = buffer.find(start_tag)
+                if idx != -1:
+                    before = buffer[:idx]
+                    if before:
+                        yield (STREAM_TEXT, before)
+                    buffer = buffer[idx + len(start_tag):]
+                    in_tool = True
+                    progressed = True
+                else:
+                    # Flush everything that cannot be the start of a tag; hold
+                    # back only a possible partial tag at the buffer's tail.
+                    hold = _partial_tag_suffix_len(buffer, start_tag)
+                    if hold < len(buffer):
+                        yield (STREAM_TEXT, buffer[: len(buffer) - hold])
+                        buffer = buffer[len(buffer) - hold:]
+            else:
+                idx = buffer.find(end_tag)
+                if idx != -1:
+                    yield (STREAM_TOOL_CALL, buffer[:idx])
+                    buffer = buffer[idx + len(end_tag):]
+                    in_tool = False
+                    progressed = True
+                # else: keep buffering until the end tag arrives.
+
+    if buffer:
+        # Re-attach the start tag for an unterminated call so a truncated tool
+        # call surfaces as visible text rather than vanishing.
+        yield (STREAM_TEXT, (start_tag + buffer) if in_tool else buffer)
+
+
+async def aiter_stream_tool_events(
+    tokens: AsyncIterable[str], start_tag: str, end_tag: str
+) -> AsyncIterator[tuple[str, str]]:
+    """Async counterpart of ``iter_stream_tool_events``.
+
+    The model streamer is an async token generator, so this consumes it with
+    ``async for`` and yields the same interleaved text / tool-call events using
+    the identical scanning rules. Kept beside the synchronous version so both
+    stay in lock-step.
+    """
+    buffer = ""
+    in_tool = False
+
+    async for token in tokens:
+        buffer += token
+        progressed = True
+        while progressed:
+            progressed = False
+            if not in_tool:
+                idx = buffer.find(start_tag)
+                if idx != -1:
+                    before = buffer[:idx]
+                    if before:
+                        yield (STREAM_TEXT, before)
+                    buffer = buffer[idx + len(start_tag):]
+                    in_tool = True
+                    progressed = True
+                else:
+                    # Flush everything that cannot be the start of a tag; hold
+                    # back only a possible partial tag at the buffer's tail.
+                    hold = _partial_tag_suffix_len(buffer, start_tag)
+                    if hold < len(buffer):
+                        yield (STREAM_TEXT, buffer[: len(buffer) - hold])
+                        buffer = buffer[len(buffer) - hold:]
+            else:
+                idx = buffer.find(end_tag)
+                if idx != -1:
+                    yield (STREAM_TOOL_CALL, buffer[:idx])
+                    buffer = buffer[idx + len(end_tag):]
+                    in_tool = False
+                    progressed = True
+                # else: keep buffering until the end tag arrives.
+
+    if buffer:
+        # Re-attach the start tag for an unterminated call so a truncated tool
+        # call surfaces as visible text rather than vanishing.
+        yield (STREAM_TEXT, (start_tag + buffer) if in_tool else buffer)
+
+
+
+def build_tool_call(payload_json: str, index: int) -> ChatMessageToolCall:
+    """Build one OpenAI-shaped tool call from a single JSON object string.
+
+    ``payload_json`` is the JSON for a single call, i.e.
+    ``{"name": ..., "arguments": {...}}``. The returned call carries a distinct
+    ``id`` and its ordinal ``index`` so that streaming clients (which reassemble
+    multiple tool calls by ``index``) and non-streaming clients alike can tell
+    the calls apart. Raises ``ValueError``/``KeyError``/``TypeError`` when the
+    string is not a valid tool-call object, so callers can fall back to treating
+    the text as a plain chat response.
+    """
+    model_tool_call = json.loads(payload_json.replace("\\", ""))
+    raw_args = model_tool_call.get("arguments", {})
+    # Arguments may be a pre-serialized JSON string (model-dependent)
+    if isinstance(raw_args, str):
+        arguments_str = raw_args
+    else:
+        arguments_str = json.dumps(raw_args)
+    return ChatMessageToolCall(
+        id=new_tool_call_id(),
+        index=index,
+        function=ChatMessageFunction(
+            name=model_tool_call["name"],
+            arguments=arguments_str,
+        ),
+    )
+
 
 class ToolParser(ABC):
     @abstractmethod
@@ -33,20 +200,15 @@ class ToolParser(ABC):
         pass
 
     def parse_response(self, response: str) -> ChatMessage:
+        """Parse a single tool-call JSON object (or fall back to chat text).
+
+        The base parser handles the one-call case (the non-native format emits a
+        bare JSON object). Parsers that can carry several calls in one message
+        (see NativeToolParser) collect the individual JSON objects themselves
+        and call ``build_tool_calls``.
+        """
         try:
-            model_tool_call = json.loads(response.replace("\\", ""))
-            raw_args = model_tool_call.get("arguments", {})
-            # Arguments may be a pre-serialized JSON string (model-dependent)
-            if isinstance(raw_args, str):
-                arguments_str = raw_args
-            else:
-                arguments_str = json.dumps(raw_args)
-            tool_call = ChatMessageToolCall(
-                function=ChatMessageFunction(
-                    name=model_tool_call["name"],
-                    arguments=arguments_str,
-                )
-            )
+            tool_call = build_tool_call(response, index=0)
             parsed_response = ChatMessage(role="assistant", content="", tool_calls=[tool_call])
         except (ValueError, KeyError, TypeError) as e:
             logger.debug("Didn't find tool call. Falling back to chat response")
@@ -56,6 +218,28 @@ class ToolParser(ABC):
         logger.debug("Response after tool parser: " + response)
 
         return parsed_response
+
+    def build_tool_calls(self, payloads: list[str], fallback_text: str) -> ChatMessage:
+        """Build a ChatMessage carrying one tool call per JSON object string.
+
+        Every entry in ``payloads`` is parsed into its own tool call with a
+        distinct id and ordinal index. If none parse, ``fallback_text`` is
+        returned as a plain chat response so a malformed block is never lost.
+        """
+        tool_calls = []
+        for payload in payloads:
+            try:
+                tool_calls.append(build_tool_call(payload, index=len(tool_calls)))
+            except (ValueError, KeyError, TypeError) as e:
+                logger.debug("Skipping malformed tool call payload")
+                logger.debug(e)
+
+        if not tool_calls:
+            logger.debug("No valid tool calls parsed. Falling back to chat response")
+            return ChatMessage(role="assistant", content=fallback_text)
+
+        return ChatMessage(role="assistant", content="", tool_calls=tool_calls)
+
 
 
 class NonNativeParser(ToolParser):
@@ -118,16 +302,19 @@ class NativeToolParser(ToolParser):
 
     @override
     def parse_response(self, response: str) -> ChatMessage:
-        tool_call = re.search(
+        # A single message may contain several <tool_call>...</tool_call> blocks
+        # (the model requesting multiple tool calls at once). Collect every block
+        # so all of them are executed, not just the first.
+        matches = re.findall(
             rf"{self.tool_start_tag}(.*?){self.tool_end_tag}", response, re.DOTALL
         )
 
-        if tool_call:
-            response = tool_call.group(1)
-            return super().parse_response(response)
+        if matches:
+            return self.build_tool_calls(matches, fallback_text=response)
         else:
             logger.debug("Didn't find tool call tags. Falling back to chat response")
             return ChatMessage(role="assistant", content=response)
+
 
 
 class ToolParserFactory:

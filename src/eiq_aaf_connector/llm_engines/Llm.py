@@ -17,8 +17,8 @@ import time
 import uuid
 from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, Sequence
-from enum import Enum
 from typing import Any, Protocol
+
 
 from fastapi import HTTPException, status
 from optimum.ara import AraGenerationConfig, AraModelForCausalLM
@@ -44,7 +44,15 @@ from ..models.models import (
     Usage,
 )
 from .guided_generation import ToolsLogitsProcessor
-from .ToolParsers import NativeToolParser, ToolParserFactory
+from .ToolParsers import (
+    STREAM_TOOL_CALL,
+    NativeToolParser,
+    ToolParserFactory,
+    aiter_stream_tool_events,
+    new_tool_call_id,
+)
+
+
 
 logger = get_logger(__name__)
 
@@ -381,28 +389,46 @@ class Llm(ABC):
         def serialize_chunk(chunk: CompletionsChunk):
             return f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
 
-        def flush_chunk(current_response, msg_index, tool_call=False):
-            if not tool_call:
-                delta = ChunkDelta(content=current_response)
-            else:
-                try:
-                    model_tool_call = json.loads(current_response)
-                    raw_args = model_tool_call.get("arguments", {})
-                    # Arguments may be a pre-serialized JSON string (model-dependent)
-                    if isinstance(raw_args, str):
-                        arguments_str = raw_args
-                    else:
-                        arguments_str = json.dumps(raw_args)
-                    tool_call = ChatMessageToolCall(
-                        function=ChatMessageFunction(
-                            name=model_tool_call["name"],
-                            arguments=arguments_str,
-                        )
+        def text_chunk(text: str, msg_index: int) -> str:
+            """Serialise one delta carrying a piece of answer content."""
+            response_chunk = CompletionsChunk(
+                id=stream_id,
+                object="chat.completion.chunk",
+                created=time.time(),
+                model=self.name,
+                choices=[
+                    ChunkChoice(
+                        index=msg_index,
+                        delta=ChunkDelta(content=text),
+                        finish_reason=None,
                     )
-                    delta = ChunkDelta(tool_calls=[tool_call])
-                except:
-                    logger.warning("Model produced invalidly formed tool call")
-                    delta = ChunkDelta(content=current_response)
+                ],
+            )
+            return serialize_chunk(response_chunk)
+
+        def tool_call_chunk(payload: str, msg_index: int, tool_index: int) -> str:
+            """Serialise one delta carrying a single tool call.
+
+            The tool call is stamped with a distinct id and its ordinal
+            ``tool_index`` so an OpenAI-compatible client reassembles multiple
+            calls in one message correctly (clients key streamed tool calls on
+            ``index``). A payload that is not valid JSON degrades to a text
+            delta so nothing is lost.
+            """
+            try:
+                model_tool_call = json.loads(payload)
+                tool_call = ChatMessageToolCall(
+                    id=new_tool_call_id(),
+                    index=tool_index,
+                    function=ChatMessageFunction(
+                        name=model_tool_call["name"],
+                        arguments=json.dumps(model_tool_call.get("arguments", {})),
+                    ),
+                )
+                delta = ChunkDelta(tool_calls=[tool_call])
+            except Exception:
+                logger.warning("Model produced invalidly formed tool call")
+                delta = ChunkDelta(content=payload)
 
             response_chunk = CompletionsChunk(
                 id=stream_id,
@@ -413,12 +439,8 @@ class Llm(ABC):
             )
             return serialize_chunk(response_chunk)
 
-        class GenerationState(Enum):
-            TEXT = 1
-            TOOL_CALL = 2
-            COMPLETED_TOOL_CALL = 3
-
         # For non-native tool parsers we cannot know if the model will be calling a tool until the end, so we need to stream the entire response in one chunk.
+
         if self.tool_parser and not isinstance(self.tool_parser, NativeToolParser):
             logger.warning("""Per-token streaming is not supported for Non-Native Tool parsers. Full response will be streamed in a single chunk.
                               To get full streaming functionality, either disable tool calling for this model or use one which supports Native Tool Parsing.
@@ -483,49 +505,39 @@ class Llm(ABC):
             tools_schema=tools_schema,
         )
 
-        state = GenerationState.TEXT
-        current_response = ""
+        # Number of tool calls streamed so far. Each call carries its own
+        # ``index`` (0, 1, 2, ...) so an OpenAI-compatible client can reassemble
+        # several tool calls emitted in a single message. ``msg_index`` is the
+        # (unrelated) chunk/choice index the server already tracked.
+        tool_calls_emitted = 0
 
-        async for response_token in response_generator:
-            current_response += response_token
+        if self.tool_parser:
+            # Scan the token stream into interleaved text / tool-call events.
+            # Unlike the previous state machine this detects EVERY tool call
+            # (not just the first) and is robust to tags glued to surrounding
+            # text inside a single token (e.g. "</tool_call>\n").
+            async for kind, payload in aiter_stream_tool_events(
+                response_generator,
+                self.tool_parser.tool_start_tag,
+                self.tool_parser.tool_end_tag,
+            ):
+                if kind == STREAM_TOOL_CALL:
+                    yield tool_call_chunk(payload, msg_index, tool_calls_emitted)
+                    tool_calls_emitted += 1
+                    msg_index += 1
+                elif payload:
+                    yield text_chunk(payload, msg_index)
+                    msg_index += 1
+        else:
+            # No tools case. Simply stream tokens as text.
+            async for response_token in response_generator:
+                if response_token:
+                    yield text_chunk(response_token, msg_index)
+                    msg_index += 1
 
-            if self.tool_parser:
-                # We need to consider tools
-                if state == GenerationState.TEXT:
-                    # Check if tool call is detected
-                    if current_response.startswith(self.tool_parser.tool_start_tag):
-                        # Detected start of tool call
-                        state = GenerationState.TOOL_CALL
-                        # Tool call tag should not be added to the response
-                        current_response = current_response.removeprefix(
-                            self.tool_parser.tool_start_tag
-                        )
-                    elif current_response not in self.tool_parser.tool_start_tag:
-                        # Current response cannot be start of a tool call, so stream response as text
-                        yield flush_chunk(current_response, msg_index)
-                        msg_index += 1
-                        current_response = ""
-
-                if state == GenerationState.TOOL_CALL:
-                    if current_response.endswith(self.tool_parser.tool_end_tag):
-                        # Detected end of tool call. We should stream the full tool_call and ignore rest of the output.
-                        current_response = current_response.removesuffix(
-                            self.tool_parser.tool_end_tag
-                        )
-                        state = GenerationState.COMPLETED_TOOL_CALL
-                        yield flush_chunk(current_response, msg_index, tool_call=True)
-                        msg_index += 1
-                        current_response = ""
-                        # Tool call tag should not be added to the response
-                        current_response = ""
-            else:
-                # No tools case. Simply stream tokens
-                yield flush_chunk(current_response, msg_index)
-                msg_index += 1
-                current_response = ""
-
-        # Send final response chunk to indicate generation is complete
-        finish_reason = "tool_calls" if state == GenerationState.COMPLETED_TOOL_CALL else "stop"
+        # Send final response chunk to indicate generation is complete. If any
+        # tool call was streamed, the terminal reason is "tool_calls".
+        finish_reason = "tool_calls" if tool_calls_emitted else "stop"
         response_chunk = CompletionsChunk(
             id=stream_id,
             object="chat.completion.chunk",
@@ -534,6 +546,7 @@ class Llm(ABC):
             choices=[ChunkChoice(index=msg_index, delta=ChunkDelta(), finish_reason=finish_reason)],
         )
         yield serialize_chunk(response_chunk)
+
 
     def get_performance(self) -> MetricsResponse:
         """

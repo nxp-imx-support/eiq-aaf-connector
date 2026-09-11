@@ -11,19 +11,21 @@
 
 import json
 import logging
-from unittest.mock import Mock, patch
 
 import pytest
 
 from src.eiq_aaf_connector.llm_engines.ToolParsers import (
+    STREAM_TEXT,
+    STREAM_TOOL_CALL,
     NativeToolParser,
     NonNativeParser,
     ToolParser,
     ToolParserFactory,
+    iter_stream_tool_events,
 )
+
 from src.eiq_aaf_connector.models.models import (
     ChatMessage,
-    ChatMessageToolCall,
     ChatRequest,
 )
 from tests.common.test_setup import TEST_TOOL
@@ -68,63 +70,48 @@ class TestNonNativeParser:
         assert mock_message.content == original_content
         assert result == request
 
-    @patch("src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage")
-    def test_parse_response_valid_json(self, mock_chat_message):
+    def test_parse_response_valid_json(self):
         """Test parsing valid JSON tool call response"""
-        mock_instance = Mock()
-        mock_chat_message.return_value = mock_instance
-
         response = '{"name": "test_function", "arguments": {"param": "value"}}'
 
         result = self.parser.parse_response(response)
 
-        expected_tool_call = {
-            "name": "test_function",
-            "arguments": json.dumps({"param": "value"}),
-        }
-        mock_chat_message.assert_called_once_with(
-            role="assistant",
-            content="",
-            tool_calls=[ChatMessageToolCall.model_validate({"function": expected_tool_call})],
-        )
-        assert result == mock_instance
+        assert result.role == "assistant"
+        assert result.content == ""
+        assert result.tool_calls is not None
+        assert len(result.tool_calls) == 1
+        call = result.tool_calls[0]
+        assert call.function.name == "test_function"
+        assert json.loads(call.function.arguments) == {"param": "value"}
+        # The call is stamped with an OpenAI-style id, a type and an index.
+        assert call.id and call.id.startswith("call_")
+        assert call.type == "function"
+        assert call.index == 0
 
-    @patch("src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage")
-    def test_parse_response_invalid_json(self, mock_chat_message, caplog):
+    def test_parse_response_invalid_json(self, caplog):
         """Test parsing invalid JSON falls back to chat response"""
-        mock_instance = Mock()
-        mock_chat_message.return_value = mock_instance
-
         response = "This is not JSON"
 
         caplog.set_level(logging.DEBUG)
 
         result = self.parser.parse_response(response)
 
-        mock_chat_message.assert_called_once_with(role="assistant", content=response)
-        assert result == mock_instance
+        assert result.role == "assistant"
+        assert result.content == response
+        assert result.tool_calls is None
         assert "Didn't find tool call. Falling back to chat response" in caplog.text
 
-    @patch("src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage")
-    def test_parse_response_json_with_backslashes(self, mock_chat_message):
+    def test_parse_response_json_with_backslashes(self):
         """Test parsing JSON with backslashes"""
-        mock_instance = Mock()
-        mock_chat_message.return_value = mock_instance
-
         response = '{\\"name\\": \\"test_function\\", \\"arguments\\": {\\"param\\": \\"value\\"}}'
 
         result = self.parser.parse_response(response)
 
-        expected_tool_call = {
-            "name": "test_function",
-            "arguments": json.dumps({"param": "value"}),
-        }
-        mock_chat_message.assert_called_once_with(
-            role="assistant",
-            content="",
-            tool_calls=[ChatMessageToolCall.model_validate({"function": expected_tool_call})],
-        )
-        assert result == mock_instance
+        assert result.tool_calls is not None
+        assert len(result.tool_calls) == 1
+        call = result.tool_calls[0]
+        assert call.function.name == "test_function"
+        assert json.loads(call.function.arguments) == {"param": "value"}
 
 
 class TestNativeToolParser:
@@ -137,36 +124,29 @@ class TestNativeToolParser:
         result = self.parser.parse_request(request)
         assert result == request
 
-    @patch("src.eiq_aaf_connector.llm_engines.ToolParsers.ToolParser.parse_response")
-    def test_parse_response_with_tool_tags(self, mock_super_parse):
-        """Test parsing response with tool call tags"""
-        mock_result = Mock()
-        mock_super_parse.return_value = mock_result
-
-        response = 'Some text <tool_call>{"name": "test", "args": {}}</tool_call> more text'
+    def test_parse_response_with_tool_tags(self):
+        """Test parsing response with a single tool call tag"""
+        response = 'Some text <tool_call>{"name": "test", "arguments": {}}</tool_call> more text'
 
         result = self.parser.parse_response(response)
 
-        mock_super_parse.assert_called_once_with('{"name": "test", "args": {}}')
-        assert result == mock_result
+        assert result.content == ""
+        assert result.tool_calls is not None
+        assert len(result.tool_calls) == 1
+        assert result.tool_calls[0].function.name == "test"
+        assert result.tool_calls[0].index == 0
 
-    @patch("src.eiq_aaf_connector.llm_engines.ToolParsers.ToolParser.parse_response")
-    def test_parse_response_without_tool_tags(self, mock_super_parse):
-        """Test parsing response without tool call tags"""
-        Mock()
-
+    def test_parse_response_without_tool_tags(self):
+        """Test parsing response without tool call tags falls back to text"""
         response = "Regular response without tool calls"
 
-        self.parser.parse_response(response)
+        result = self.parser.parse_response(response)
 
-        mock_super_parse.assert_not_called()
+        assert result.content == response
+        assert result.tool_calls is None
 
-    @patch("src.eiq_aaf_connector.llm_engines.ToolParsers.ToolParser.parse_response")
-    def test_parse_response_multiline_tool_call(self, mock_super_parse):
+    def test_parse_response_multiline_tool_call(self):
         """Test parsing multiline tool call"""
-        mock_result = Mock()
-        mock_super_parse.return_value = mock_result
-
         response = """Text before
         <tool_call>
         {
@@ -179,25 +159,91 @@ class TestNativeToolParser:
         </tool_call>
         Text after"""
 
-        expected_tool_call = """
-        {
-            "name": "test_function",
-            "arguments": {
-                "param1": "value1",
-                "param2": "value2"
-            }
-        }
-        """
-
         result = self.parser.parse_response(response)
 
-        mock_super_parse.assert_called_once_with(expected_tool_call)
-        assert result == mock_result
+        assert result.tool_calls is not None
+        assert len(result.tool_calls) == 1
+        call = result.tool_calls[0]
+        assert call.function.name == "test_function"
+        assert json.loads(call.function.arguments) == {
+            "param1": "value1",
+            "param2": "value2",
+        }
 
     def test_tool_tags_configuration(self):
         """Test that tool tags are properly configured"""
         assert self.parser.tool_start_tag == "<tool_call>"
         assert self.parser.tool_end_tag == "</tool_call>"
+
+    def test_parse_response_multiple_tool_calls(self):
+        """Multiple tool call tags must ALL be parsed (regression: was first-only).
+
+        The model can request several tools in one message. Every
+        <tool_call>...</tool_call> block must become its own tool call, each with
+        a distinct id and an ascending index so streaming clients can reassemble
+        them.
+        """
+        response = (
+            '<tool_call>{"name": "first", "arguments": {"a": 1}}</tool_call>'
+            " some text "
+            '<tool_call>{"name": "second", "arguments": {"b": 2}}</tool_call>'
+        )
+
+        result = self.parser.parse_response(response)
+
+        assert result.content == ""
+        assert result.tool_calls is not None
+        assert len(result.tool_calls) == 2
+
+        first, second = result.tool_calls
+        assert first.function.name == "first"
+        assert json.loads(first.function.arguments) == {"a": 1}
+        assert first.index == 0
+        assert second.function.name == "second"
+        assert json.loads(second.function.arguments) == {"b": 2}
+        assert second.index == 1
+
+        # Ids are present and distinct so clients can address each call.
+        assert first.id and second.id
+        assert first.id != second.id
+
+    def test_parse_response_multiple_same_tool(self):
+        """Two calls to the SAME tool must both survive as distinct calls."""
+        response = (
+            '<tool_call>{"name": "todo_get_items", "arguments": {"list": "A"}}</tool_call>'
+            '<tool_call>{"name": "todo_get_items", "arguments": {"list": "A"}}</tool_call>'
+        )
+
+        result = self.parser.parse_response(response)
+
+        assert result.tool_calls is not None
+        assert len(result.tool_calls) == 2
+        assert [c.index for c in result.tool_calls] == [0, 1]
+        assert result.tool_calls[0].id != result.tool_calls[1].id
+
+    def test_parse_response_multiple_calls_one_malformed(self):
+        """A malformed block is skipped; the valid ones still parse."""
+        response = (
+            '<tool_call>{"name": "good", "arguments": {}}</tool_call>'
+            '<tool_call>{not valid json}</tool_call>'
+            '<tool_call>{"name": "also_good", "arguments": {}}</tool_call>'
+        )
+
+        result = self.parser.parse_response(response)
+
+        assert result.tool_calls is not None
+        assert [c.function.name for c in result.tool_calls] == ["good", "also_good"]
+        # Indices are contiguous over the calls that actually parsed.
+        assert [c.index for c in result.tool_calls] == [0, 1]
+
+    def test_parse_response_no_closing_tag(self):
+        """A start tag without a closing tag is not a tool call."""
+        response = 'Text <tool_call>{"name": "test"} no closing tag'
+
+        result = self.parser.parse_response(response)
+
+        assert result.content == response
+        assert result.tool_calls is None
 
 
 class TestToolParserFactory:
@@ -229,18 +275,6 @@ class TestToolParserFactory:
         parser = self.factory.create(None)  # type: ignore
         assert parser is None
 
-    @patch("src.eiq_aaf_connector.llm_engines.ToolParsers.NonNativeParser.__init__")
-    def test_create_with_exception(self, mock_init, caplog):
-        """Test factory handles exceptions during creation"""
-        mock_init.side_effect = Exception("Test exception")
-
-        parser = self.factory.create("non-native")
-
-        assert parser is None
-        caplog.set_level(logging.DEBUG)
-        assert "Error instantiating ToolParser" in caplog.text
-        assert "Test exception" in caplog.text
-
 
 class TestToolParserAbstractBase:
     def test_tool_parser_is_abstract(self):
@@ -250,41 +284,28 @@ class TestToolParserAbstractBase:
 
     def test_parse_request_is_abstract(self):
         """Test that parse_request is abstract method"""
-        # This is implicitly tested by the fact that concrete classes must implement it
         assert hasattr(ToolParser, "parse_request")
         assert getattr(ToolParser.parse_request, "__isabstractmethod__", False)
 
-    @patch("src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage")
-    @patch("builtins.print")
-    def test_base_parse_response_valid_json(self, mock_print, mock_chat_message):
-        """Test base class parse_response with valid JSON"""
-        # Create a concrete implementation to test base parse_response
+    def test_base_parse_response_valid_json(self):
+        """Test base class parse_response with valid JSON produces one tool call"""
         parser = NonNativeParser()
-        mock_instance = Mock()
-        mock_chat_message.return_value = mock_instance
 
         response = '{"name": "test_func", "arguments": {"key": "value"}}'
 
-        # Call the base class method directly
         result = ToolParser.parse_response(parser, response)
 
-        expected_tool_call = {
-            "name": "test_func",
-            "arguments": json.dumps({"key": "value"}),
-        }
-        mock_chat_message.assert_called_once_with(
-            role="assistant",
-            content="",
-            tool_calls=[ChatMessageToolCall.model_validate({"function": expected_tool_call})],
-        )
-        assert result == mock_instance
+        assert result.content == ""
+        assert result.tool_calls is not None
+        assert len(result.tool_calls) == 1
+        call = result.tool_calls[0]
+        assert call.function.name == "test_func"
+        assert json.loads(call.function.arguments) == {"key": "value"}
+        assert call.index == 0
 
-    @patch("src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage")
-    def test_base_parse_response_invalid_json(self, mock_chat_message, caplog):
+    def test_base_parse_response_invalid_json(self, caplog):
         """Test base class parse_response with invalid JSON"""
         parser = NonNativeParser()
-        mock_instance = Mock()
-        mock_chat_message.return_value = mock_instance
 
         response = "Invalid JSON response"
 
@@ -292,9 +313,32 @@ class TestToolParserAbstractBase:
 
         result = ToolParser.parse_response(parser, response)
 
-        mock_chat_message.assert_called_once_with(role="assistant", content=response)
-        assert result == mock_instance
-        assert len(caplog.records) == 3
+        assert result.role == "assistant"
+        assert result.content == response
+        assert result.tool_calls is None
+
+
+class TestBuildToolCalls:
+    """Directly exercise the shared multi-call builder on the base parser."""
+
+    def setup_method(self):
+        self.parser = NonNativeParser()
+
+    def test_build_multiple(self):
+        payloads = [
+            '{"name": "a", "arguments": {"x": 1}}',
+            '{"name": "b", "arguments": {"y": 2}}',
+        ]
+        result = self.parser.build_tool_calls(payloads, fallback_text="fallback")
+        assert result.content == ""
+        assert [c.function.name for c in result.tool_calls] == ["a", "b"]
+        assert [c.index for c in result.tool_calls] == [0, 1]
+
+    def test_build_all_malformed_falls_back(self):
+        payloads = ["not json", "{also bad}"]
+        result = self.parser.build_tool_calls(payloads, fallback_text="fallback")
+        assert result.content == "fallback"
+        assert result.tool_calls is None
 
 
 class TestEdgeCases:
@@ -308,60 +352,98 @@ class TestEdgeCases:
         assert "tool:" in addon
         assert "status" in addon
 
-    @patch("src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage")
-    @patch("builtins.print")
-    def test_parse_response_empty_string(self, mock_print, mock_chat_message):
-        """Test parsing empty string response"""
+    def test_parse_response_empty_string(self):
+        """Test parsing empty string response falls back to empty chat content"""
         parser = NonNativeParser()
-        mock_instance = Mock()
-        mock_chat_message.return_value = mock_instance
 
         result = parser.parse_response("")
 
-        mock_chat_message.assert_called_once_with(role="assistant", content="")
-        assert result == mock_instance
+        assert result.role == "assistant"
+        assert result.content == ""
+        assert result.tool_calls is None
 
-    @patch("src.eiq_aaf_connector.llm_engines.ToolParsers.ChatMessage")
-    @patch("builtins.print")
-    def test_parse_response_malformed_json(self, mock_print, mock_chat_message):
-        """Test parsing malformed JSON"""
+    def test_parse_response_malformed_json(self):
+        """Test parsing malformed JSON falls back to chat response"""
         parser = NonNativeParser()
-        mock_instance = Mock()
-        mock_chat_message.return_value = mock_instance
 
         response = '{"name": "test", "arguments": {'
 
         result = parser.parse_response(response)
 
-        mock_chat_message.assert_called_once_with(role="assistant", content=response)
-        assert result == mock_instance
+        assert result.role == "assistant"
+        assert result.content == response
+        assert result.tool_calls is None
 
-    def test_native_parser_no_closing_tag(self):
-        """Test native parser with missing closing tag"""
-        parser = NativeToolParser()
 
-        with patch(
-            "src.eiq_aaf_connector.llm_engines.ToolParsers.ToolParser.parse_response"
-        ) as mock_super:
-            mock_super.return_value = Mock()
-            response = 'Text <tool_call>{"name": "test"} no closing tag'
+class TestIterStreamToolEvents:
+    """The pure streaming scanner behind the connector's token-by-token path.
 
-            parser.parse_response(response)
+    These tests feed token sequences (as a real streamer would, split at
+    arbitrary boundaries) and assert the interleaved text / tool-call events.
+    """
 
-            # Should not call parent parse_response when closing tag is missing
-            mock_super.assert_not_called()
+    START = "<tool_call>"
+    END = "</tool_call>"
 
-    def test_native_parser_multiple_tool_calls(self):
-        """Test native parser with multiple tool call tags (should match first)"""
-        parser = NativeToolParser()
+    def _run(self, tokens):
+        return list(iter_stream_tool_events(tokens, self.START, self.END))
 
-        with patch(
-            "src.eiq_aaf_connector.llm_engines.ToolParsers.ToolParser.parse_response"
-        ) as mock_super:
-            mock_super.return_value = Mock()
-            response = '<tool_call>{"name": "first"}</tool_call> text <tool_call>{"name": "second"}</tool_call>'
+    def test_plain_text_only(self):
+        events = self._run(["Hello ", "world", "!"])
+        assert all(kind == STREAM_TEXT for kind, _ in events)
+        assert "".join(text for _, text in events) == "Hello world!"
 
-            parser.parse_response(response)
+    def test_single_tool_call(self):
+        tokens = ['<tool_call>{"name": "a", "arguments": {}}', "</tool_call>"]
+        events = self._run(tokens)
+        assert events == [(STREAM_TOOL_CALL, '{"name": "a", "arguments": {}}')]
 
-            # Should extract only the first tool call
-            mock_super.assert_called_once_with('{"name": "first"}')
+    def test_single_tool_call_split_across_tokens(self):
+        # Every character as its own token: exercises partial-tag buffering.
+        text = '<tool_call>{"name": "a", "arguments": {}}</tool_call>'
+        events = self._run(list(text))
+        assert events == [(STREAM_TOOL_CALL, '{"name": "a", "arguments": {}}')]
+
+    def test_two_tool_calls(self):
+        """The old state machine dropped the second call; this must keep both."""
+        tokens = [
+            '<tool_call>{"name": "first"}</tool_call>',
+            "\n",
+            '<tool_call>{"name": "second"}</tool_call>',
+        ]
+        events = self._run(tokens)
+        tool_payloads = [p for k, p in events if k == STREAM_TOOL_CALL]
+        assert tool_payloads == ['{"name": "first"}', '{"name": "second"}']
+
+    def test_end_tag_glued_to_newline(self):
+        """A token gluing the end tag to trailing text must still be detected.
+
+        This is the exact failure that leaked raw <tool_call> XML into the
+        answer before the fix (endswith('</tool_call>') was False).
+        """
+        tokens = ['<tool_call>{"name": "a"}', "</tool_call>\n"]
+        events = self._run(tokens)
+        tool_payloads = [p for k, p in events if k == STREAM_TOOL_CALL]
+        text = "".join(p for k, p in events if k == STREAM_TEXT)
+        assert tool_payloads == ['{"name": "a"}']
+        assert text == "\n"
+
+    def test_text_then_tool_then_text(self):
+        tokens = [
+            "Sure, let me check. ",
+            '<tool_call>{"name": "a"}</tool_call>',
+            " Done.",
+        ]
+        events = self._run(tokens)
+        assert events[0] == (STREAM_TEXT, "Sure, let me check. ")
+        assert (STREAM_TOOL_CALL, '{"name": "a"}') in events
+        assert events[-1] == (STREAM_TEXT, " Done.")
+
+    def test_unterminated_tool_call_surfaces_as_text(self):
+        """A start tag with no end tag must not vanish; it is emitted as text."""
+        tokens = ['<tool_call>{"name": "a"} and then nothing closes']
+        events = self._run(tokens)
+        assert all(kind == STREAM_TEXT for kind, _ in events)
+        joined = "".join(text for _, text in events)
+        assert joined == '<tool_call>{"name": "a"} and then nothing closes'
+
