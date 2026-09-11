@@ -389,7 +389,14 @@ class Llm(ABC):
         def serialize_chunk(chunk: CompletionsChunk):
             return f"data: {chunk.model_dump_json(exclude_none=True)}\n\n"
 
-        def text_chunk(text: str, msg_index: int) -> str:
+        # OpenAI streaming uses a constant choice index (0 when n == 1). Every
+        # delta for that single choice must repeat index 0 so the client keys
+        # all deltas to the same choice and reassembles the message correctly.
+        # Multiple tool calls in one message are disambiguated by the per-call
+        # ``index`` inside ``delta.tool_calls``, not by the choice index.
+        CHOICE_INDEX = 0
+
+        def text_chunk(text: str) -> str:
             """Serialise one delta carrying a piece of answer content."""
             response_chunk = CompletionsChunk(
                 id=stream_id,
@@ -398,7 +405,7 @@ class Llm(ABC):
                 model=self.name,
                 choices=[
                     ChunkChoice(
-                        index=msg_index,
+                        index=CHOICE_INDEX,
                         delta=ChunkDelta(content=text),
                         finish_reason=None,
                     )
@@ -406,7 +413,7 @@ class Llm(ABC):
             )
             return serialize_chunk(response_chunk)
 
-        def tool_call_chunk(payload: str, msg_index: int, tool_index: int) -> str:
+        def tool_call_chunk(payload: str, tool_index: int) -> str:
             """Serialise one delta carrying a single tool call.
 
             The tool call is stamped with a distinct id and its ordinal
@@ -435,7 +442,7 @@ class Llm(ABC):
                 object="chat.completion.chunk",
                 created=time.time(),
                 model=self.name,
-                choices=[ChunkChoice(index=msg_index, delta=delta, finish_reason=None)],
+                choices=[ChunkChoice(index=CHOICE_INDEX, delta=delta, finish_reason=None)],
             )
             return serialize_chunk(response_chunk)
 
@@ -478,7 +485,6 @@ class Llm(ABC):
         # Stream the response token by token. Prepare prompt and send start chunk
         (token_ids, tools_schema) = self.prepare_input(request)
         stream_id = f"chatcmpl-{uuid.uuid4()}"
-        msg_index = 0
         response_chunk = CompletionsChunk(
             id=stream_id,
             object="chat.completion.chunk",
@@ -486,16 +492,15 @@ class Llm(ABC):
             model=self.name,
             choices=[
                 ChunkChoice(
-                    index=msg_index,
+                    index=CHOICE_INDEX,
                     delta=ChunkDelta(role="assistant", content=""),
                     finish_reason=None,
                 )
             ],
         )
 
-        msg_index = msg_index + 1
-
         yield serialize_chunk(response_chunk)
+
 
         response_generator = self.response_generator(
             inputs=token_ids,
@@ -507,8 +512,7 @@ class Llm(ABC):
 
         # Number of tool calls streamed so far. Each call carries its own
         # ``index`` (0, 1, 2, ...) so an OpenAI-compatible client can reassemble
-        # several tool calls emitted in a single message. ``msg_index`` is the
-        # (unrelated) chunk/choice index the server already tracked.
+        # several tool calls emitted in a single message.
         tool_calls_emitted = 0
 
         if self.tool_parser:
@@ -522,18 +526,15 @@ class Llm(ABC):
                 self.tool_parser.tool_end_tag,
             ):
                 if kind == STREAM_TOOL_CALL:
-                    yield tool_call_chunk(payload, msg_index, tool_calls_emitted)
+                    yield tool_call_chunk(payload, tool_calls_emitted)
                     tool_calls_emitted += 1
-                    msg_index += 1
                 elif payload:
-                    yield text_chunk(payload, msg_index)
-                    msg_index += 1
+                    yield text_chunk(payload)
         else:
             # No tools case. Simply stream tokens as text.
             async for response_token in response_generator:
                 if response_token:
-                    yield text_chunk(response_token, msg_index)
-                    msg_index += 1
+                    yield text_chunk(response_token)
 
         # Send final response chunk to indicate generation is complete. If any
         # tool call was streamed, the terminal reason is "tool_calls".
@@ -543,9 +544,10 @@ class Llm(ABC):
             object="chat.completion.chunk",
             created=time.time(),
             model=self.name,
-            choices=[ChunkChoice(index=msg_index, delta=ChunkDelta(), finish_reason=finish_reason)],
+            choices=[ChunkChoice(index=CHOICE_INDEX, delta=ChunkDelta(), finish_reason=finish_reason)],
         )
         yield serialize_chunk(response_chunk)
+
 
 
     def get_performance(self) -> MetricsResponse:
