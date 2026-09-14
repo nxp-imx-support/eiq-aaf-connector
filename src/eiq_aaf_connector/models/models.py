@@ -70,10 +70,11 @@ class ChatMessageToolCall(BaseModel):
     # older payloads (which carried only `function`) still validate, while
     # streaming clients that reassemble multiple tool calls by their `index`
     # (and reference them by `id`) get the fields they require.
-    id: Optional[str] = None
+    id: str | None = None
     type: Literal["function"] = "function"
-    index: Optional[int] = None
+    index: int | None = None
     function: ChatMessageFunction
+
 
 
 
