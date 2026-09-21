@@ -18,11 +18,6 @@ configure:
 build:
 	bash scripts/build.sh
 
-.PHONY: clean
-clean:
-	rm -rf build/
-	cd package && dh clean
-
 .PHONY: install
 install:
 	# This target can be used for installing the built package
