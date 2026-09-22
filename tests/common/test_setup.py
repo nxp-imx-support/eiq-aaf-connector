@@ -19,9 +19,9 @@ from src.eiq_aaf_connector.models.models import (
 
 TEST_CONFIG_FILE = "config/server_config.json"
 
-TEST_MODEL_NAME = os.getenv("TEST_MODEL_NAME", "qwen2_5-7b")
-TEST_QWEN_VL_VIDEO_MODEL_NAME = os.getenv("TEST_QWEN_VL_VIDEO_MODEL_NAME", "qwen2_5-vl-3b-video")
-TEST_QWEN_VL_IMAGE_MODEL_NAME = os.getenv("TEST_QWEN_VL_IMAGE_MODEL_NAME", "qwen2.5-image-3B")
+TEST_MODEL_NAME = os.getenv("TEST_MODEL_NAME", "Qwen2.5-7B-Instruct")
+TEST_QWEN_VL_VIDEO_MODEL_NAME = os.getenv("TEST_QWEN_VL_VIDEO_MODEL_NAME", "Qwen2.5-VL-3B-Video")
+TEST_QWEN_VL_IMAGE_MODEL_NAME = os.getenv("TEST_QWEN_VL_IMAGE_MODEL_NAME", "Qwen2.5-VL-3B-Image")
 
 TEST_TOOL_CALLING_MODES = ["non-native", "native"]
 TEST_MODEL_TYPE = "text"

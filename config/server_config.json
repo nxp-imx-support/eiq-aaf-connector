@@ -53,7 +53,7 @@
             "enabled": false
         },
         {
-            "name": "qwen2_5-vl-3b-video",
+            "name": "Qwen2.5-VL-3B-Video",
             "description": "Qwen2.5-VL 3B instance with Video inference capabilities.",
             "type": "qwen_vl_video",
             "tool_calling": "no",
@@ -61,7 +61,7 @@
             "enabled": false
         },
         {
-            "name": "qwen2.5-image-3B",
+            "name": "Qwen2.5-VL-3B-Image",
             "description": "Qwen2.5-VL 3B instance with Image inference capabilities.",
             "type": "qwen_vl_image",
             "tool_calling": "no",

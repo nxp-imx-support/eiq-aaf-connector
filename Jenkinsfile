@@ -5,7 +5,7 @@ pipeline {
         booleanParam(name: 'RUN_EVAL', defaultValue: false, description: 'Run evaluation stage')
         choice(
             name: 'BOARD_TYPE',
-            choices: ["any", "i.mx8mp-frdm", "i.mx95-frdm"],
+            choices: ["any", "i.mx8mp-frdm-bj", "i.mx95-frdm-b1"],
             description: 'Choose board type to run board part on:'
         )
         string(
@@ -21,7 +21,7 @@ pipeline {
     }
 
     options{
-        lock(variable: 'RESOURCES', extra: [[label: params.BOARD_TYPE == 'any' ? 'i.mx8mp-frdm || i.mx95-frdm' : params.BOARD_TYPE, resource: null, quantity: 1]], resource: null)
+        lock(variable: 'RESOURCES', extra: [[label: params.BOARD_TYPE == 'any' ? 'i.mx8mp-frdm-bj || i.mx95-frdm-b1' : params.BOARD_TYPE, resource: null, quantity: 1]], resource: null)
         timestamps()
         timeout(time: 4, unit: 'HOURS')
     }
