@@ -66,10 +66,8 @@ class ChatMessageFunction(BaseModel):
 
 
 class ChatMessageToolCall(BaseModel):
-    # OpenAI-compatible tool call. `id`, `type` and `index` are optional so that
-    # older payloads (which carried only `function`) still validate, while
-    # streaming clients that reassemble multiple tool calls by their `index`
-    # (and reference them by `id`) get the fields they require.
+    # OpenAI-compatible tool call. `id` and `index` are populated when streaming
+    # so that clients can reassemble multiple tool calls emitted in one message.
     id: str | None = None
     type: Literal["function"] = "function"
     index: int | None = None
