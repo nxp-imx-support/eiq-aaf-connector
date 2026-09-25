@@ -19,7 +19,6 @@ from abc import ABC, abstractmethod
 from collections.abc import AsyncGenerator, Sequence
 from typing import Any, Protocol
 
-
 from fastapi import HTTPException, status
 from optimum.ara import AraGenerationConfig, AraModelForCausalLM
 from torch import Tensor as TorchTensor
@@ -51,8 +50,6 @@ from .ToolParsers import (
     aiter_stream_tool_events,
     new_tool_call_id,
 )
-
-
 
 logger = get_logger(__name__)
 
@@ -501,7 +498,6 @@ class Llm(ABC):
 
         yield serialize_chunk(response_chunk)
 
-
         response_generator = self.response_generator(
             inputs=token_ids,
             generation_config=self._ara_generation_config_with_overrides(
@@ -547,8 +543,6 @@ class Llm(ABC):
             choices=[ChunkChoice(index=CHOICE_INDEX, delta=ChunkDelta(), finish_reason=finish_reason)],
         )
         yield serialize_chunk(response_chunk)
-
-
 
     def get_performance(self) -> MetricsResponse:
         """

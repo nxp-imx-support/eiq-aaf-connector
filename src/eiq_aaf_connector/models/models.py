@@ -76,8 +76,6 @@ class ChatMessageToolCall(BaseModel):
     function: ChatMessageFunction
 
 
-
-
 class ChatMessage(BaseModel):
     role: str
     content: str | list[ContentPartType] | None = None

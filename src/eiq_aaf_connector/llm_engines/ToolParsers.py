@@ -17,9 +17,7 @@ from collections.abc import AsyncIterable, AsyncIterator
 from dataclasses import dataclass
 from typing import Iterable, Iterator, override
 
-
 from fastapi import HTTPException
-
 
 from ..config.LoggerConfig import get_logger
 from ..models.models import (
@@ -74,8 +72,6 @@ class ScanResult:
 
     events: list[tuple[str, str]]
     state: ScanState
-
-
 
 
 def new_tool_call_id() -> str:
@@ -142,7 +138,6 @@ def _scan_buffer(state: ScanState, tags: TagPair) -> ScanResult:
                 progressed = True
             # else: keep buffering until the end tag arrives.
     return ScanResult(events=events, state=ScanState(buffer=buffer, in_tool=in_tool))
-
 
 
 def _flush_buffer(state: ScanState, tags: TagPair) -> list[tuple[str, str]]:
@@ -296,7 +291,6 @@ class ToolParser(ABC):
         return ChatMessage(role="assistant", content="", tool_calls=tool_calls)
 
 
-
 class NonNativeParser(ToolParser):
     SYS_PROMPT_ADDON = """\nYou are an expert in composing functions. You are given a question and a set of possible functions. Based on the question, you will need to make one or more function/tool calls to achieve the purpose.
 If none of the functions can be used, point it out. If the given question lacks the parameters required by the function, also point it out.
@@ -369,7 +363,6 @@ class NativeToolParser(ToolParser):
         else:
             logger.debug("Didn't find tool call tags. Falling back to chat response")
             return ChatMessage(role="assistant", content=response)
-
 
 
 class ToolParserFactory:
