@@ -14,7 +14,9 @@ import re
 import uuid
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterable, AsyncIterator
+from dataclasses import dataclass
 from typing import Iterable, Iterator, override
+
 
 from fastapi import HTTPException
 
@@ -34,6 +36,46 @@ logger = get_logger(__name__)
 # TOOL_CALL event carries the raw JSON payload found between the tool-call tags.
 STREAM_TEXT = "text"
 STREAM_TOOL_CALL = "tool_call"
+
+
+@dataclass(frozen=True, slots=True)
+class TagPair:
+    """The start / end tags that delimit a tool call in the token stream.
+
+    Fixed for the lifetime of a scan (model-dependent, e.g. ``<tool_call>`` /
+    ``</tool_call>``), so it is passed as one value rather than two loose args.
+    """
+
+    start: str
+    end: str
+
+
+@dataclass(frozen=True, slots=True)
+class ScanState:
+    """Scanner state carried across tokens.
+
+    ``buffer`` is the accumulated, not-yet-emitted text (a tag may be split
+    across tokens); ``in_tool`` records whether we are currently between a
+    start and end tag. Frozen: each pass produces a fresh state rather than
+    mutating the previous one.
+    """
+
+    buffer: str = ""
+    in_tool: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ScanResult:
+    """Result of one ``_scan_buffer`` pass over the streaming buffer.
+
+    ``events`` holds the ``(kind, text)`` tuples produced during the pass;
+    ``state`` is the updated scanner state to feed into the next call.
+    """
+
+    events: list[tuple[str, str]]
+    state: ScanState
+
+
 
 
 def new_tool_call_id() -> str:
@@ -56,6 +98,68 @@ def _partial_tag_suffix_len(buffer: str, tag: str) -> int:
     return 0
 
 
+def _scan_buffer(state: ScanState, tags: TagPair) -> ScanResult:
+    """Advance the tool-event scanner over ``state.buffer`` by one pass.
+
+    Pure function: given the current scanner ``state`` (the accumulated buffer
+    and whether we are currently inside a tool call) and the ``tags`` that
+    delimit a call, it consumes as much of the buffer as it can and returns a
+    ``ScanResult`` bundling the ``(kind, text)`` events produced during this
+    pass with the updated ``ScanState`` to feed into the next token. No yielding
+    and no side effects, so both the sync and async drivers can share it and it
+    can be unit tested directly.
+    """
+    # Unpack the frozen state into locals; the loop mutates these and a fresh
+    # ScanState is constructed for the result.
+    buffer = state.buffer
+    in_tool = state.in_tool
+    events: list[tuple[str, str]] = []
+    progressed = True
+    while progressed:
+        progressed = False
+        if not in_tool:
+            idx = buffer.find(tags.start)
+            if idx != -1:
+                before = buffer[:idx]
+                if before:
+                    events.append((STREAM_TEXT, before))
+                buffer = buffer[idx + len(tags.start):]
+                in_tool = True
+                progressed = True
+            else:
+                # Flush everything that cannot be the start of a tag; hold
+                # back only a possible partial tag at the buffer's tail.
+                hold = _partial_tag_suffix_len(buffer, tags.start)
+                if hold < len(buffer):
+                    events.append((STREAM_TEXT, buffer[: len(buffer) - hold]))
+                    buffer = buffer[len(buffer) - hold:]
+        else:
+            idx = buffer.find(tags.end)
+            if idx != -1:
+                events.append((STREAM_TOOL_CALL, buffer[:idx]))
+                buffer = buffer[idx + len(tags.end):]
+                in_tool = False
+                progressed = True
+            # else: keep buffering until the end tag arrives.
+    return ScanResult(events=events, state=ScanState(buffer=buffer, in_tool=in_tool))
+
+
+
+def _flush_buffer(state: ScanState, tags: TagPair) -> list[tuple[str, str]]:
+    """Emit any residual buffer once the token stream is exhausted.
+
+    Pure function mirroring the trailing flush of the scanner: unterminated
+    trailing content (a start tag with no matching end tag) is emitted as text,
+    including the start tag, so nothing is silently dropped.
+    """
+    if state.buffer:
+        # Re-attach the start tag for an unterminated call so a truncated tool
+        # call surfaces as visible text rather than vanishing.
+        text = (tags.start + state.buffer) if state.in_tool else state.buffer
+        return [(STREAM_TEXT, text)]
+    return []
+
+
 def iter_stream_tool_events(
     tokens: Iterable[str], start_tag: str, end_tag: str
 ) -> Iterator[tuple[str, str]]:
@@ -76,44 +180,19 @@ def iter_stream_tool_events(
 
     Unterminated trailing content (a start tag with no matching end tag) is
     emitted as text, including the start tag, so nothing is silently dropped.
+
+    The actual scanning lives in the pure ``_scan_buffer`` / ``_flush_buffer``
+    helpers; this function is only the synchronous driver loop.
     """
-    buffer = ""
-    in_tool = False
+    tags = TagPair(start=start_tag, end=end_tag)
+    state = ScanState()
 
     for token in tokens:
-        buffer += token
-        progressed = True
-        while progressed:
-            progressed = False
-            if not in_tool:
-                idx = buffer.find(start_tag)
-                if idx != -1:
-                    before = buffer[:idx]
-                    if before:
-                        yield (STREAM_TEXT, before)
-                    buffer = buffer[idx + len(start_tag):]
-                    in_tool = True
-                    progressed = True
-                else:
-                    # Flush everything that cannot be the start of a tag; hold
-                    # back only a possible partial tag at the buffer's tail.
-                    hold = _partial_tag_suffix_len(buffer, start_tag)
-                    if hold < len(buffer):
-                        yield (STREAM_TEXT, buffer[: len(buffer) - hold])
-                        buffer = buffer[len(buffer) - hold:]
-            else:
-                idx = buffer.find(end_tag)
-                if idx != -1:
-                    yield (STREAM_TOOL_CALL, buffer[:idx])
-                    buffer = buffer[idx + len(end_tag):]
-                    in_tool = False
-                    progressed = True
-                # else: keep buffering until the end tag arrives.
+        result = _scan_buffer(ScanState(state.buffer + token, state.in_tool), tags)
+        yield from result.events
+        state = result.state
 
-    if buffer:
-        # Re-attach the start tag for an unterminated call so a truncated tool
-        # call surfaces as visible text rather than vanishing.
-        yield (STREAM_TEXT, (start_tag + buffer) if in_tool else buffer)
+    yield from _flush_buffer(state, tags)
 
 
 async def aiter_stream_tool_events(
@@ -123,47 +202,23 @@ async def aiter_stream_tool_events(
 
     The model streamer is an async token generator, so this consumes it with
     ``async for`` and yields the same interleaved text / tool-call events using
-    the identical scanning rules. Kept beside the synchronous version so both
-    stay in lock-step.
+    the identical scanning rules. It shares the pure ``_scan_buffer`` /
+    ``_flush_buffer`` helpers with the synchronous version so both stay in
+    lock-step; only the driver loop differs.
     """
-    buffer = ""
-    in_tool = False
+    tags = TagPair(start=start_tag, end=end_tag)
+    state = ScanState()
 
     async for token in tokens:
-        buffer += token
-        progressed = True
-        while progressed:
-            progressed = False
-            if not in_tool:
-                idx = buffer.find(start_tag)
-                if idx != -1:
-                    before = buffer[:idx]
-                    if before:
-                        yield (STREAM_TEXT, before)
-                    buffer = buffer[idx + len(start_tag):]
-                    in_tool = True
-                    progressed = True
-                else:
-                    # Flush everything that cannot be the start of a tag; hold
-                    # back only a possible partial tag at the buffer's tail.
-                    hold = _partial_tag_suffix_len(buffer, start_tag)
-                    if hold < len(buffer):
-                        yield (STREAM_TEXT, buffer[: len(buffer) - hold])
-                        buffer = buffer[len(buffer) - hold:]
-            else:
-                idx = buffer.find(end_tag)
-                if idx != -1:
-                    yield (STREAM_TOOL_CALL, buffer[:idx])
-                    buffer = buffer[idx + len(end_tag):]
-                    in_tool = False
-                    progressed = True
-                # else: keep buffering until the end tag arrives.
+        result = _scan_buffer(ScanState(state.buffer + token, state.in_tool), tags)
+        # NOTE: `yield from` is not permitted inside an async generator, so the
+        # events are re-yielded one by one here (unlike the sync driver).
+        for event in result.events:
+            yield event
+        state = result.state
 
-    if buffer:
-        # Re-attach the start tag for an unterminated call so a truncated tool
-        # call surfaces as visible text rather than vanishing.
-        yield (STREAM_TEXT, (start_tag + buffer) if in_tool else buffer)
-
+    for event in _flush_buffer(state, tags):
+        yield event
 
 
 def build_tool_call(payload_json: str, index: int) -> ChatMessageToolCall:
