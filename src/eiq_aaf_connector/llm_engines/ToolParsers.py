@@ -86,11 +86,27 @@ def _partial_tag_suffix_len(buffer: str, tag: str) -> int:
     beginning of a tool-call tag split across tokens. For example, with
     tag ``<tool_call>`` and buffer ``"hi <tool"``, this returns 5 so ``"<tool"``
     is held back until the next token confirms or denies a real tag.
+
+    Any suffix of ``buffer`` that is a prefix of ``tag`` must begin with
+    ``tag[0]``, and can be at most ``len(tag) - 1`` chars long (a full tag is
+    matched by the caller's ``find`` instead). So we only look for ``tag[0]``
+    within that trailing window and test each candidate, rather than probing
+    every possible length. For the common pure-text token this collapses to a
+    single ``str.find`` that returns -1 (``tag[0]`` is ``<``, rare in prose),
+    which is much cheaper than the previous length-by-length scan.
     """
-    max_k = min(len(buffer), len(tag) - 1)
-    for k in range(max_k, 0, -1):
-        if buffer.endswith(tag[:k]):
-            return k
+    if not tag:
+        return 0
+    # Earliest position a partial tag could start: only the last len(tag)-1
+    # characters can hold a proper (non-full) prefix of the tag.
+    start = max(0, len(buffer) - (len(tag) - 1))
+    i = buffer.find(tag[0], start)
+    while i != -1:
+        # The leftmost candidate yields the longest suffix, so return on the
+        # first full prefix match.
+        if tag.startswith(buffer[i:]):
+            return len(buffer) - i
+        i = buffer.find(tag[0], i + 1)
     return 0
 
 
