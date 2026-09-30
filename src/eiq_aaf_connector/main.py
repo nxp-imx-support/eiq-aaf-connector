@@ -270,7 +270,7 @@ async def get_model_params(model_name: str):
         ) from e
 
     return {
-        "llm_params": get_settings().server_config.llm_params.model_dump(),
+        "llm_params": model.model_llm_params.model_dump(),
         "generation_config": model._model_generation_config.to_json_string() if model._model_generation_config else {},
         "max_prompt_size": model.max_prompt_size,
     }
