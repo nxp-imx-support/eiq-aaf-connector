@@ -18,9 +18,9 @@
     "llm_params": {
         "generate_max_tokens": 512,
         "seed": 42,
-        "temperature": 0.7,
-        "top_k": 20,
-        "top_p": 0.8,
+        "temperature": 0,
+        "top_k": 0,
+        "top_p": 0,
         "repeat_penalty": 1.12,
         "repeat_last_n": 32,
         "ngram_penalty": 10,
