@@ -101,7 +101,7 @@ pipeline {
                         sh "mkdir -p logs/"
 
                         remoteExec("""
-                            set -e
+                            set -eo pipefail
                             cd ${APP_DIR}
                             ${envVars}uv run tox -e built --recreate --result-json test-results/tox-result.json 2>&1 | tee tox-output.log
                         """)
