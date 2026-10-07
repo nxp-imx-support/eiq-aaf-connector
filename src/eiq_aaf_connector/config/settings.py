@@ -13,7 +13,7 @@ import functools
 from pathlib import Path
 from typing import Self
 
-from pydantic import AliasChoices, Field, computed_field, model_validator
+from pydantic import Field, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ..models.models import ServerConfig
