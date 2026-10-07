@@ -225,7 +225,7 @@ async def chat_completions(req: ChatRequest):
                     f"[INFERENCE QUEUE] Endpoint {endpoint_id} lock acquired - non-streaming {req.model}"
                 )
                 inference_start = time.time()
-                response = model.get_full_response(req, llm_params=llm_params)
+                response = await model.get_full_response(req, llm_params=llm_params)
                 inference_time = (time.time() - inference_start) * 1000
             logger.debug(
                 f"[INFERENCE QUEUE] Endpoint {endpoint_id} lock released after non-streaming {req.model}"
