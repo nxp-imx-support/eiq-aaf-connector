@@ -334,9 +334,20 @@ class DevicesResponse(BaseModel):
     devices: list[AraDeviceInfo]
 
 class MetricsResponse(BaseModel):
-    """Response for the /metrics endpoint."""
+    """Snapshot of performance stats for a single completed inference."""
     ttft: float = 0.0
     generation_time: float = 0.0
     tps: float = 0.0
     input_tokens: int = 0
     output_tokens: int = 0
+    timestamp: float = 0.0
+
+class MetricsHistoryResponse(BaseModel):
+    """Response for the /metrics endpoint: last inference plus rolling history.
+
+    `last` mirrors the pre-existing MetricsResponse shape so old clients that
+    only read that are unaffected; `history` holds up to the collector's
+    configured maxlen of past snapshots, newest first.
+    """
+    last: MetricsResponse | None = None
+    history: list[MetricsResponse] = Field(default_factory=list)

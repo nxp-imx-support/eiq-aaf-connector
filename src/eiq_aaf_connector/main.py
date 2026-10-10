@@ -296,13 +296,19 @@ async def cancel_model_inference(model_name: str):
 
 @app.get("/metrics/")
 async def display_metrics(model_name: str):
+    """Return the last inference's performance plus rolling history for a model.
+
+    Response shape: {model_name: {"last": MetricsResponse|None, "history": [...]}}.
+    Does not trigger a new measurement -- it reports whatever get_performance()
+    already recorded after the most recent completed inference.
+    """
 
     try:
         model = model_manager.models[model_name]
     except KeyError:
         raise HTTPException(status_code=404, detail="Model not found.")
 
-    response = model.get_performance()
+    response = model.get_performance_history()
 
     return {model.name: response}
 

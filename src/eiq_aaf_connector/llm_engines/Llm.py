@@ -16,8 +16,10 @@ import threading
 import time
 import uuid
 from abc import ABC, abstractmethod
+from collections import deque
 from collections.abc import AsyncGenerator, Sequence
 from typing import Any, Protocol
+
 
 from fastapi import HTTPException, status
 from optimum.ara import AraGenerationConfig, AraModelForCausalLM
@@ -38,10 +40,12 @@ from ..models.models import (
     ChunkChoice,
     ChunkDelta,
     CompletionsChunk,
+    MetricsHistoryResponse,
     MetricsResponse,
     ServerConfig,
     Usage,
 )
+
 from .guided_generation import ToolsLogitsProcessor
 from .ToolParsers import (
     STREAM_TOOL_CALL,
@@ -110,6 +114,12 @@ class Llm(ABC):
         self.supports_semantic_cache = False
         self.ara_endpoint = ara_endpoint
         self.model_llm_params: LLMParams = server_config.llm_params.with_overrides(model_llm_params)
+
+        # Rolling history of per-inference performance snapshots, newest last.
+        # Populated by get_performance() so GET /metrics can expose more than
+        # just the last completed inference (mirrors the orchestrator's own
+        # MetricsCollector history, maxlen=100).
+        self._metrics_history: deque[MetricsResponse] = deque(maxlen=100)
 
         #For QwenVL image or video temp files tracking
         self.temp_files = []
@@ -439,6 +449,15 @@ class Llm(ABC):
 
         num_output_tokens = int(self.model._generated_tokens_count)
 
+        # Record this completed inference's performance snapshot into the
+        # rolling history (see get_performance docstring). This must happen
+        # here -- right after generation finishes, while self.model's raw
+        # counters still reflect THIS inference -- rather than lazily on the
+        # next /metrics/ call, since nothing else in the request path called
+        # get_performance() before this fix, leaving the history permanently
+        # empty.
+        self.get_performance()
+
         return ChatResponse(
             id=str(f"chatcmpl-{uuid.uuid4()}"),
             choices=[Choice(index=0, message=self.post_parse_request(response))],
@@ -623,12 +642,20 @@ class Llm(ABC):
         )
         yield serialize_chunk(response_chunk)
 
+        # Record this completed inference's performance snapshot (see
+        # get_full_response for why this call is required here too: the
+        # streaming path never goes through get_full_response, so without
+        # this call get_performance()/history stays empty for every
+        # streaming request).
+        self.get_performance()
+
     def get_performance(self) -> MetricsResponse:
         """
-        Get performance statistics as a dictionary
+        Get performance statistics for the most recently completed inference,
+        and append the snapshot to the rolling history (see _metrics_history).
 
         Returns:
-            dict: Dictionary containing performance statistics
+            MetricsResponse: Performance statistics for the last inference.
         """
 
         if not self.model:
@@ -651,13 +678,34 @@ class Llm(ABC):
                 self.model._generated_tokens_count - 1
             ) / self.model._token_generation_time
 
-        return MetricsResponse(
+        snapshot = MetricsResponse(
             ttft=self.model._ttft,
             generation_time=self.model._token_generation_time,
             tps=token_rate,
             input_tokens=num_tokens,
-            output_tokens=self.model._generated_tokens_count
+            output_tokens=self.model._generated_tokens_count,
+            timestamp=time.time(),
         )
+        self._metrics_history.append(snapshot)
+        return snapshot
+
+    def get_performance_history(self) -> MetricsHistoryResponse:
+        """
+        Get the last completed inference plus the rolling history of past
+        inferences (up to maxlen=100, newest first), analogous to the
+        orchestrator's GET /metrics {last_request, history} shape.
+
+        Calling this does NOT itself read fresh stats off self.model (that
+        only happens on get_performance(), called once per inference by the
+        request handler) -- it only reports what has already been recorded.
+
+        Returns:
+            MetricsHistoryResponse: last snapshot and history list.
+        """
+        last = self._metrics_history[-1] if self._metrics_history else None
+        history = list(reversed(self._metrics_history))
+        return MetricsHistoryResponse(last=last, history=history)
+
 
     @property
     def ready(self) -> bool:
