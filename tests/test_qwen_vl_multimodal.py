@@ -1,0 +1,765 @@
+# Copyright 2025-2026 NXP
+#
+# NXP Proprietary. This software is owned or controlled by NXP
+# and may only be used strictly in accordance with the applicable license terms.
+# By expressly accepting such terms or by downloading, installing, activating
+# and/or otherwise using the software, you are agreeing that you have read, and
+# that you agree to comply with and are bound by, such license terms.
+# If you do not agree to be bound by the applicable license terms, then you may
+# not retain, install, activate or otherwise use the software.
+#
+
+"""Tests for the qwen_vl_multimodal model type.
+
+A multimodal model accepts both image and video input (one per request), and
+is the only QwenVL type that also accepts text-only prompts. Mixed
+image+video requests are rejected: the runtime encodes a single media type
+per request, so both together would degrade the output.
+"""
+
+import time
+from pathlib import Path
+
+import pytest
+from fastapi import status
+from fastapi.testclient import TestClient
+
+from src.eiq_aaf_connector.main import app
+from src.eiq_aaf_connector.models.models import LlmConfig
+
+from .common.qwen_vl_helpers import (
+    extract_content_from_chunks,
+    image_to_data_uri,
+    parse_sse_response,
+    unload_model,
+    video_to_data_uri,
+    wait_model_load,
+)
+from .common.test_setup import (
+    TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+    TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE,
+)
+
+
+@pytest.fixture(scope="module")
+def client():
+    """Create a TestClient with lifespan context"""
+    with TestClient(app) as test_client:
+        yield test_client
+
+# Test asset paths - these should be created in the tests/assets directory
+ASSETS_DIR = Path(__file__).parent / "assets"
+VIDEO_SHORT_PATH = ASSETS_DIR / "fire_bbq_cropped.mp4"  # max 8 second video
+VIDEO_CAT_PATH = ASSETS_DIR / "test_video_cat.mp4"  # Video of a cat
+VIDEO_DOG_PATH = ASSETS_DIR / "test_video_dog.mp4"  # Video of a dog
+IMAGE_PATH = ASSETS_DIR / "test_image.jpg"  # Simple test image
+
+###################################################################################################
+###################################### FIXTURES ###################################################
+###################################################################################################
+
+
+@pytest.fixture(scope="module")
+def check_assets():
+    """Check that required test assets exist."""
+    required_assets = [
+        VIDEO_SHORT_PATH,
+        VIDEO_CAT_PATH,
+        VIDEO_DOG_PATH,
+        IMAGE_PATH,
+    ]
+    missing_assets = [asset for asset in required_assets if not asset.exists()]
+
+    if missing_assets:
+        pytest.skip(f"Missing required test assets: {[str(a) for a in missing_assets]}")
+
+    # Create assets directory if it doesn't exist
+    ASSETS_DIR.mkdir(exist_ok=True)
+
+
+@pytest.fixture(scope="module")
+def load_multimodal_model(client, check_assets):
+    """Load the qwen_vl_multimodal model once for all tests in the module."""
+
+    # Load the multimodal model
+    response = client.post(
+        "/v1/models",
+        json=LlmConfig(
+            name=TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            type=TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE,
+            tool_calling="none",
+        ).model_dump(),
+    )
+
+    assert response.status_code in [status.HTTP_202_ACCEPTED, status.HTTP_201_CREATED]
+    wait_model_load(client, TEST_QWEN_VL_MULTIMODAL_MODEL_NAME)
+
+    yield
+
+    # Cleanup: unload model after all tests
+    unload_model(client, TEST_QWEN_VL_MULTIMODAL_MODEL_NAME)
+
+
+@pytest.fixture
+def slow_down_tests():
+    """Add delay between tests to prevent resource contention."""
+    yield
+    time.sleep(2)
+
+
+###################################################################################################
+###################################### MODEL LOADING ##############################################
+###################################################################################################
+
+
+def test_multimodal_model_loading(client, check_assets):
+    """Test that the multimodal model can be loaded successfully."""
+    unload_model(client, TEST_QWEN_VL_MULTIMODAL_MODEL_NAME)
+
+    response = client.post(
+        "/v1/models",
+        json=LlmConfig(
+            name=TEST_QWEN_VL_MULTIMODAL_MODEL_NAME, type=TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE
+        ).model_dump(),
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED
+    assert response.json()["detail"] == "Loading in progress."
+
+    wait_model_load(client, TEST_QWEN_VL_MULTIMODAL_MODEL_NAME)
+
+    # Verify model is ready
+    response = client.get(f"/v1/models/{TEST_QWEN_VL_MULTIMODAL_MODEL_NAME}")
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["data"]["ready"] == True
+
+
+def test_multimodal_model_info(client, load_multimodal_model):
+    """Test retrieving model information."""
+    response = client.get(f"/v1/models/{TEST_QWEN_VL_MULTIMODAL_MODEL_NAME}")
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["data"]["id"] == TEST_QWEN_VL_MULTIMODAL_MODEL_NAME
+    assert response.json()["data"]["ready"] == True
+
+
+###################################################################################################
+###################################### SINGLE MESSAGE TESTS #######################################
+###################################################################################################
+
+
+def test_single_message_image_file_path(client, load_multimodal_model, slow_down_tests):
+    """Test request with single message containing image as file path."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Describe this image."},
+                        {"type": "image_url", "image_url": {"url": str(IMAGE_PATH)}},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Image description (file path): {content}")
+
+
+def test_single_message_image_data_uri(client, load_multimodal_model, slow_down_tests):
+    """Test request with single message containing image as data URI."""
+    image_data_uri = image_to_data_uri(IMAGE_PATH)
+
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "What do you see in this image?"},
+                        {"type": "image_url", "image_url": {"url": image_data_uri}},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Image description (data URI): {content}")
+
+
+def test_single_message_video_file_path(client, load_multimodal_model, slow_down_tests):
+    """Test request with single message containing video as file path."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Describe what is happening in this video."},
+                        {
+                            "type": "video_url",
+                            "video_url": {"url": str(VIDEO_SHORT_PATH)},
+                        },
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Video description (file path): {content}")
+
+
+def test_single_message_video_data_uri(client, load_multimodal_model, slow_down_tests):
+    """Test request with single message containing video as data URI."""
+    video_data_uri = video_to_data_uri(VIDEO_SHORT_PATH)
+
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "What do you see in this video?"},
+                        {"type": "video_url", "video_url": {"url": video_data_uri}},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Video description (data URI): {content}")
+
+
+def test_single_message_long_video(client, load_multimodal_model, slow_down_tests):
+    """Test that long videos are preprocessed correctly (should be converted to 8s, 2 FPS, 336x336)."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Summarize this video."},
+                        {
+                            "type": "video_url",
+                            "video_url": {"url": str(VIDEO_CAT_PATH)},
+                        },
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Long video summary: {content}")
+
+
+###################################################################################################
+###################################### MIXED MEDIA TESTS ##########################################
+###################################################################################################
+# Mixed image+video requests are rejected for every QwenVL model type: the
+# video and image types reject them on the wrong media type, and the
+# multimodal type rejects them explicitly because the runtime encodes a
+# single media type per request. Message verified against a live connector.
+
+
+def test_mixed_image_and_video_is_rejected(client, load_multimodal_model, slow_down_tests):
+    """Test that a request with both image and video is rejected.
+
+    The runtime encodes a single media type per request; passing both would
+    leave one media's placeholder tokens unreplaced and degrade the output.
+    """
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "discribe the content of image and video"},
+                        {"type": "image_url", "image_url": {"url": str(IMAGE_PATH)}},
+                        {
+                            "type": "video_url",
+                            "video_url": {"url": str(VIDEO_SHORT_PATH)},
+                        },
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert (
+        response.json()["detail"]
+        == "Multimodal Model supports either Image or Video input, not both."
+    )
+
+
+###################################################################################################
+###################################### MULTI-MESSAGE TESTS ########################################
+###################################################################################################
+
+
+def test_multi_message_conversation_image_in_last(client, load_multimodal_model, slow_down_tests):
+    """Test multi-message conversation with image in the last message."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You are a helpful image analysis assistant.",
+                },
+                {"role": "user", "content": "I'm going to show you an image."},
+                {
+                    "role": "assistant",
+                    "content": "Sure, I'm ready to analyze the image.",
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Please describe what you see."},
+                        {"type": "image_url", "image_url": {"url": str(IMAGE_PATH)}},
+                    ],
+                },
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Multi-message image response: {content}")
+
+
+def test_multi_message_conversation_video_in_last(client, load_multimodal_model, slow_down_tests):
+    """Test multi-message conversation with video in the last message."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You are a helpful video analysis assistant.",
+                },
+                {"role": "user", "content": "I'm going to show you a video."},
+                {
+                    "role": "assistant",
+                    "content": "Sure, I'm ready to analyze the video.",
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Please describe what you see."},
+                        {
+                            "type": "video_url",
+                            "video_url": {"url": str(VIDEO_CAT_PATH)},
+                        },
+                    ],
+                },
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Multi-message video response: {content}")
+
+
+def test_multi_message_video_in_previous_message(client, load_multimodal_model, slow_down_tests):
+    """Test conversation where video was sent in a previous message."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Look at this video."},
+                        {
+                            "type": "video_url",
+                            "video_url": {"url": str(VIDEO_DOG_PATH)},
+                        },
+                    ],
+                },
+                {"role": "assistant", "content": "I can see the video."},
+                {"role": "user", "content": "What animal is in the video?"},
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Previous video reference response: {content}")
+
+
+###################################################################################################
+############################# POST-PROCESSING STRATEGIES FOR COMPLETION ###########################
+###################################################################################################
+
+
+def test_completion_params_greedy_consistent_output(client, load_multimodal_model):
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "What is this?"},
+                {"type": "image_url", "image_url": {"url": str(IMAGE_PATH)}},
+            ],
+        }
+    ]
+
+    response1 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": messages,
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+        },
+    )
+    assert response1.status_code == status.HTTP_200_OK
+
+    response2 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": messages,
+            "temperature": 0.1,
+            "top_k": 1,
+            "top_p": 1.0,
+        },
+    )
+    assert response2.status_code == status.HTTP_200_OK
+
+    # Outputs should be identical with greedy strategy
+    output1 = response1.json()["choices"][0]["message"]["content"]
+    output2 = response2.json()["choices"][0]["message"]["content"]
+    assert output1 == output2
+
+
+def test_completion_params_greedy_strategy_consistent_output(client, load_multimodal_model):
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "What is this?"},
+                {"type": "image_url", "image_url": {"url": str(IMAGE_PATH)}},
+            ],
+        }
+    ]
+
+    response1 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": messages,
+            "post_processing_strategy": "greedy",
+        },
+    )
+    assert response1.status_code == status.HTTP_200_OK
+
+    response2 = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": messages,
+            "post_processing_strategy": "greedy",
+        },
+    )
+    assert response2.status_code == status.HTTP_200_OK
+
+    # Outputs should be identical with greedy strategy
+    output1 = response1.json()["choices"][0]["message"]["content"]
+    output2 = response2.json()["choices"][0]["message"]["content"]
+    assert output1 == output2
+
+
+###################################################################################################
+###################################### STREAMING TESTS ############################################
+###################################################################################################
+
+
+def test_streaming_single_video(client, load_multimodal_model, slow_down_tests):
+    """Test streaming response with video input."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Describe this video briefly."},
+                        {
+                            "type": "video_url",
+                            "video_url": {"url": str(VIDEO_SHORT_PATH)},
+                        },
+                    ],
+                }
+            ],
+            "stream": True,
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "text/event-stream" in response.headers["content-type"]
+
+    chunks = parse_sse_response(response.text)
+
+    # Verify we received multiple chunks
+    assert len(chunks) > 1, "Should receive multiple streaming chunks"
+
+    # Verify chunk structure
+    first_chunk = chunks[0]
+    assert first_chunk["object"] == "chat.completion.chunk"
+    assert first_chunk["model"] == TEST_QWEN_VL_MULTIMODAL_MODEL_NAME
+    assert "role" in first_chunk["choices"][0]["delta"]
+
+    # Verify final chunk
+    final_chunk = chunks[-1]
+    assert final_chunk["choices"][0]["finish_reason"] == "stop"
+
+    # Verify content
+    full_content = extract_content_from_chunks(chunks)
+    assert len(full_content) > 0
+    print(f"Streaming video response: {full_content}")
+
+
+###################################################################################################
+###################################### METRICS ####################################################
+###################################################################################################
+
+
+def test_metrics(client, load_multimodal_model, slow_down_tests):
+    """Test request with single message containing image, then retrieve metrics."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Describe this image."},
+                        {"type": "image_url", "image_url": {"url": str(IMAGE_PATH)}},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    response = client.get(f"/metrics/?model_name={TEST_QWEN_VL_MULTIMODAL_MODEL_NAME}")
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()
+
+
+###################################################################################################
+###################################### ERROR HANDLING TESTS #######################################
+###################################################################################################
+
+
+def test_request_without_media(client, load_multimodal_model, slow_down_tests):
+    """Test that a text-only request is accepted for the multimodal type."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [{"role": "user", "content": "Hello, how are you?"}],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Text-only response: {content}")
+
+
+def test_request_with_text_only_content_parts(client, load_multimodal_model, slow_down_tests):
+    """Test request with text content parts but no media."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Analyze this."},
+                        {"type": "text", "text": "Please provide details."},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Text-only content parts response: {content}")
+
+
+def test_request_with_invalid_image_path(client, load_multimodal_model, slow_down_tests):
+    """Test request with non-existent image file."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Describe this image."},
+                        {"type": "image_url", "image_url": {"url": "/nonexistent/image.jpg"}},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_request_with_invalid_video_path(client, load_multimodal_model, slow_down_tests):
+    """Test request with non-existent video file."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Describe this video."},
+                        {
+                            "type": "video_url",
+                            "video_url": {"url": "/nonexistent/video.mp4"},
+                        },
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_request_with_invalid_data_uri(client, load_multimodal_model, slow_down_tests):
+    """Test request with malformed data URI."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Analyze this."},
+                        {"type": "video_url", "video_url": {"url": "data:invalid"}},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+
+###################################################################################################
+###################################### SEMANTIC CACHE TESTS #######################################
+###################################################################################################
+
+
+def test_semantic_cache_not_supported_for_vlm(client, load_multimodal_model, slow_down_tests):
+    """Test that multimodal VLM requests do not use the semantic cache even when enabled."""
+    # Enable semantic cache
+    enable_response = client.post(
+        "/semantic_cache/config",
+        json={"enabled": True, "similarity_threshold": 0.85, "max_cache_size": 1000},
+    )
+    assert enable_response.status_code == status.HTTP_200_OK
+
+    # Clear cache
+    clear_response = client.post("/semantic_cache/clear")
+    assert clear_response.status_code == status.HTTP_200_OK
+
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "What do you see in this image?"},
+                {"type": "image_url", "image_url": {"url": str(IMAGE_PATH)}},
+            ],
+        }
+    ]
+
+    response1 = client.post(
+        "/v1/chat/completions/",
+        json={"model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME, "messages": messages},
+    )
+    assert response1.status_code == status.HTTP_200_OK
+    assert "-cached" not in response1.json()["id"]
+
+    # Verify cache has 0 entries (VLM responses should not be cached)
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["n_entries"] == 0, "VLM responses should not be cached"
+
+    # Make second identical request
+    response2 = client.post(
+        "/v1/chat/completions/",
+        json={"model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME, "messages": messages},
+    )
+    assert response2.status_code == status.HTTP_200_OK
+    assert "-cached" not in response2.json()["id"]
+
+    stats_response = client.get("/semantic_cache/stats")
+    assert stats_response.json()["n_entries"] == 0, "VLM responses should not be cached"
+
+    # Disable semantic cache for cleanup
+    disable_response = client.post(
+        "/semantic_cache/config",
+        json={"enabled": False, "similarity_threshold": 0.85, "max_cache_size": 1000},
+    )
+    assert disable_response.status_code == status.HTTP_200_OK

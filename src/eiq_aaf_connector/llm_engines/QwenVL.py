@@ -270,7 +270,11 @@ class QwenVL(Llm):
                         pass
 
         # Check if we have either video or images
-        if not latest_video and not last_image_url:
+        if (
+            not latest_video
+            and not last_image_url
+            and self.model_type != "qwen_vl_multimodal"
+        ):
             logger.error("No video or image content found in user message")
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -288,6 +292,13 @@ class QwenVL(Llm):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Image Model only supports Image input."
+            )
+
+        # qwen_vl_multimodal doesn't support mix of video and image
+        if latest_video and last_image_url:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Multimodal Model supports either Image or Video input, not both."
             )
 
         # Build conversation
@@ -348,7 +359,7 @@ class QwenVL(Llm):
                 }
             )
 
-        elif last_image_url:
+        if last_image_url:
             # Only process the last image (multiple images not supported)
             # Handle data URI or file path
             if last_image_url.startswith('data:'):
