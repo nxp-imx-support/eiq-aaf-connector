@@ -301,26 +301,10 @@ class QwenVL(Llm):
                 detail="Multimodal Model supports either Image or Video input, not both."
             )
 
-        # Build conversation
-        for msg in request.messages[:]:
-            if isinstance(msg.content, str):
-                conversation.append(
-                    {
-                        "role": msg.role,
-                        "content": [{"type": "text", "text": msg.content}],
-                    }
-                )
-            elif isinstance(msg.content, list):
-                content_list = []
-                for part in msg.content:
-                    if isinstance(part, TextContentPart):
-                        content_list.append({"type": "text", "text": part.text})
-                conversation.append({"role": msg.role, "content": content_list})
-
-        # Build the media content block (video or image) and append it to the
-        # last conversation turn. Both modalities then flow through the SAME
-        # inference path (apply_chat_template -> process_vision_info -> processor)
-        # This keeps video, image, and text-only inference on one unified code path.
+        # Build the media content block once: its encoding is independent of
+        # the message history, so the vision tokens are measured a single
+        # time below and only the text-only history is trimmed.
+        media_block = None
         if latest_video:
             if latest_video.startswith("data:"):
                 # Handle data URI
@@ -349,15 +333,13 @@ class QwenVL(Llm):
 
             latest_video = self.preprocess_video(latest_video)
             logger.info(f"Latest video for inference: {latest_video}")
-            conversation[-1]["content"].append(
-                {
-                    "type": "video",
-                    "video": latest_video,
-                    "fps": self.processor.fps,
-                    "resized_height": self.processor.resized_height,
-                    "resized_width": self.processor.resized_width,
-                }
-            )
+            media_block = {
+                "type": "video",
+                "video": latest_video,
+                "fps": self.processor.fps,
+                "resized_height": self.processor.resized_height,
+                "resized_width": self.processor.resized_width,
+            }
 
         if last_image_url:
             # Only process the last image (multiple images not supported)
@@ -376,29 +358,110 @@ class QwenVL(Llm):
 
             # Preprocess the image (resize to 336x336) and reference the file path.
             preprocessed_image = self.preprocess_image(image_path)
-            conversation[-1]["content"].append(
-                {
-                    "type": "image",
-                    "image": preprocessed_image,
-                    "resized_height": 336,
-                    "resized_width": 336,
-                }
+            media_block = {
+                "type": "image",
+                "image": preprocessed_image,
+                "resized_height": 336,
+                "resized_width": 336,
+            }
+
+        def build_conversation(messages):
+            conversation = []
+            for msg in messages:
+                if isinstance(msg.content, str):
+                    conversation.append(
+                        {
+                            "role": msg.role,
+                            "content": [{"type": "text", "text": msg.content}],
+                        }
+                    )
+                elif isinstance(msg.content, list):
+                    content_list = []
+                    for part in msg.content:
+                        if isinstance(part, TextContentPart):
+                            content_list.append({"type": "text", "text": part.text})
+                    conversation.append({"role": msg.role, "content": content_list})
+            # The media block always rides on the last conversation turn.
+            if media_block is not None:
+                conversation[-1]["content"].append(media_block)
+            return conversation
+
+        messages = list(request.messages)
+
+        def text_encoding(conversation):
+            """Render the conversation and return (text, text token count)."""
+            text = self.ImageProcessor.apply_chat_template(
+                conversation, tokenize=False, add_generation_prompt=True
+            )
+            return text, len(self.ImageProcessor.tokenizer.encode(text))
+
+        def input_encoding(conversation, text):
+            """Run the vision pipeline and build the model inputs."""
+            vision_info = self.VisionProcessor(conversation)
+            image_inputs, video_inputs = vision_info[0], vision_info[1]
+            return self.ImageProcessor(
+                text=[text],
+                images=image_inputs,
+                videos=video_inputs,
+                padding=True,
+                return_tensors="pt",
             )
 
-        # Unified inference preparation for all modalities.
-        text = self.ImageProcessor.apply_chat_template(
-            conversation, tokenize=False, add_generation_prompt=True
-        )
-        # process_vision_info returns image_inputs and video_inputs
-        vision_info = self.VisionProcessor(conversation)
-        image_inputs, video_inputs = vision_info[0], vision_info[1]
-        processed_inputs = self.ImageProcessor(
-            text=[text],
-            images=image_inputs,
-            videos=video_inputs,
-            padding=True,
-            return_tensors="pt",
-        )
+        # First pass: measure the prompt as-is. The media block rides on the
+        # last turn and its token footprint is independent of the history, so
+        # if the prompt overflows only text has to give way.
+        conversation = build_conversation(messages)
+        text, text_tokens = text_encoding(conversation)
+        processed_inputs = input_encoding(conversation, text)
+        prompt_token_count = processed_inputs["input_ids"].shape[1]
+
+        # Return if the prompt fits within the model's max_prompt_size.
+        if prompt_token_count <= self.max_prompt_size:
+            self._cleanup_temp_files()
+            return processed_inputs, tools_schema
+
+        # The rendered template carries one placeholder token per media
+        # (<|image_pad|> / <|video_pad|>) that the processor replaces with
+        # the expansion - hence the +1 when splitting the budget.
+        vision_tokens = prompt_token_count - text_tokens + 1
+        if vision_tokens >= self.max_prompt_size:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    f"Media input size ({vision_tokens} tokens) "
+                    f"exceeds max_prompt_size {self.max_prompt_size}. "
+                    f"Please try with smaller image or video."
+                ),
+            )
+
+        text_budget = self.max_prompt_size - vision_tokens + 1
+
+        # Trim the oldest messages until the text fits within the budget.
+        while text_tokens > text_budget:
+            logger.warning(
+                f"Prompt too large for QwenVL model: {prompt_token_count} tokens > "
+                f"max_prompt_size {self.max_prompt_size}. "
+                f"Dropping oldest message."
+            )
+            if len(messages) > 2 and messages[0].role == "system":
+                messages.pop(1)
+            elif len(messages) > 1 and messages[0].role != "system":
+                messages.pop(0)
+            else:
+                # No more messages to drop, and the prompt is still too large. 
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=(
+                        f"Prompt size ({prompt_token_count} tokens) "
+                        f"exceeds max_prompt_size {self.max_prompt_size} even after trimming "
+                        f"history. Reduce the input text or use smaller media."
+                    ),
+                )
+            conversation = build_conversation(messages)
+            text, text_tokens = text_encoding(conversation)
+            prompt_token_count = text_tokens + vision_tokens - 1
+
+        processed_inputs = input_encoding(conversation, text)
 
         self._cleanup_temp_files()
 

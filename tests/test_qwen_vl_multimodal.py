@@ -763,3 +763,128 @@ def test_semantic_cache_not_supported_for_vlm(client, load_multimodal_model, slo
         json={"enabled": False, "similarity_threshold": 0.85, "max_cache_size": 1000},
     )
     assert disable_response.status_code == status.HTTP_200_OK
+
+
+###################################################################################################
+###################################### MAX_PROMPT_SIZE TESTS ######################################
+###################################################################################################
+# The media block rides on the last turn, so its token footprint (16 frames
+# x 72 = 1152 for the normalized clips) is fixed; only the text history can
+# be trimmed when max_prompt_size shrinks.
+
+# Should test below test cases after regular test for multimodal model.
+
+def _load_model_with_max_prompt_size(client, max_prompt_size):
+    """Reload the multimodal model with a specific max_prompt_size."""
+    unload_model(client, TEST_QWEN_VL_MULTIMODAL_MODEL_NAME)
+    response = client.post(
+        "/v1/models",
+        json=LlmConfig(
+            name=TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            type=TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE,
+            max_prompt_size=max_prompt_size,
+        ).model_dump(),
+    )
+    assert response.status_code in [status.HTTP_202_ACCEPTED, status.HTTP_201_CREATED]
+    wait_model_load(client, TEST_QWEN_VL_MULTIMODAL_MODEL_NAME)
+
+
+def test_max_prompt_size_default_trims_long_history(client, load_multimodal_model, slow_down_tests):
+    """Default max_prompt_size (2047): a multi-message conversation whose
+    prompt exceeds the budget is trimmed (oldest messages dropped) instead of
+    rejected, and still answers about the media."""
+    long_paragraph = (
+        "This filler paragraph exists purely to push the conversation over the "
+        "prompt budget so the history trimming path is exercised. "
+    ) * 6
+    messages = [
+        {"role": "system", "content": "You are a helpful video analysis assistant."},
+    ]
+    for i in range(8):
+        messages.append({"role": "user", "content": f"History message {i}: {long_paragraph}"})
+        messages.append(
+            {
+                "role": "assistant",
+                "content": f"Acknowledged history message {i}. Ready for the next one.",
+            }
+        )
+    messages.append(
+        {
+            "role": "user",
+            "content": [
+                {"type": "video_url", "video_url": {"url": str(VIDEO_CAT_PATH)}},
+                {"type": "text", "text": "describe the content of video"},
+            ],
+        }
+    )
+
+    response = client.post(
+        "/v1/chat/completions/",
+        json={"model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME, "messages": messages},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Trimmed-history response: {content}")
+
+
+def test_max_prompt_size_1000_media_alone_exceeds(client, check_assets, slow_down_tests):
+    """max_prompt_size=1000: the video alone (16 frames = 1152 tokens) exceeds
+    the budget before any text is considered - rejected by the media size
+    check, since trimming text cannot help."""
+    _load_model_with_max_prompt_size(client, 1000)
+
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "video_url", "video_url": {"url": str(VIDEO_CAT_PATH)}},
+                        {"type": "text", "text": "describe the content of video"},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    assert "Media input size" in response.json()["detail"]
+
+
+def test_max_prompt_size_1300_text_overflows_after_media(client, check_assets, slow_down_tests):
+    """max_prompt_size=1300: the video (1152 tokens) passes the media check,
+    leaving a ~149-token text budget. A >200-token prompt exhausts the trim
+    loop and is rejected with the exact token count."""
+    _load_model_with_max_prompt_size(client, 1300)
+
+    long_text = (
+        "The warehouse safety inspection covered forklift operations, pallet stacking heights, "
+        "emergency exit accessibility, fire extinguisher placement, loading dock procedures, "
+        "worker protective equipment requirements, and incident reporting protocols. "
+    ) * 4
+
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "video_url", "video_url": {"url": str(VIDEO_CAT_PATH)}},
+                        {"type": "text", "text": long_text + " Describe the content of video."},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+    detail = response.json()["detail"]
+    assert "exceeds max_prompt_size" in detail
+    assert "trimming" in detail
