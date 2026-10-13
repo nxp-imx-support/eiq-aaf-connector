@@ -47,6 +47,10 @@ VIDEO_CAT_PATH = ASSETS_DIR / "test_video_cat.mp4"  # Video of a cat
 IMAGE_PATH_SAILING = ASSETS_DIR / "test_image.jpg"  # Simple test image about a man sailing
 IMAGE_PATH_WATER = ASSETS_DIR / "image.jpg"  # Another simple test image about spilled water
 
+# Test asset URLs - image/video files served over HTTP
+IMAGE_HTTP_URL = "http://sun.ap.freescale.net/images/shuo/connector/test_image.jpg"
+INVALID_IMAGE_HTTP_URL = "http://sun.ap.freescale.net/images/shuo/connector/nonexistent_image.jpg"
+
 ###################################### FIXTURES ###################################################
 ###################################################################################################
 
@@ -196,6 +200,33 @@ def test_single_message_image_data_uri(client, load_qwen_vl_model, slow_down_tes
     content = response.json()["choices"][0]["message"]["content"]
     assert len(content) > 0
     print(f"Image description (data URI): {content}")
+
+
+def test_single_message_image_http_url(client, load_qwen_vl_model, slow_down_tests):
+    """Test request with single message containing image downloaded from HTTP URL."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_IMAGE_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "What do you see in this image?"},
+                        {"type": "image_url", "image_url": {"url": IMAGE_HTTP_URL}},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    assert response.json()["choices"][0]["message"]["content"]
+
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Image description (HTTP URL): {content}")
 
 
 ###################################################################################################
@@ -593,6 +624,30 @@ def test_request_with_invalid_data_uri(client, load_qwen_vl_model, slow_down_tes
                     "content": [
                         {"type": "text", "text": "Analyze this."},
                         {"type": "image_url", "image_url": {"url": "data:invalid"}},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+
+def test_request_with_invalid_image_url(client, load_qwen_vl_model, slow_down_tests):
+    """Test request with HTTP URL pointing to a non-existent image."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_IMAGE_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Describe this image."},
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": INVALID_IMAGE_HTTP_URL},
+                        },
                     ],
                 }
             ],

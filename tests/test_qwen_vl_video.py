@@ -49,6 +49,10 @@ VIDEO_CAT_PATH = ASSETS_DIR / "test_video_cat.mp4"  # Video of a cat
 VIDEO_DOG_PATH = ASSETS_DIR / "test_video_dog.mp4"  # Video of a dog
 IMAGE_PATH = ASSETS_DIR / "test_image.jpg"  # Simple test image
 
+# Test asset URLs - image/video files served over HTTP
+VIDEO_DOG_HTTP_URL = "http://sun.ap.freescale.net/images/shuo/connector/test_video_dog.mp4"
+INVALID_VIDEO_HTTP_URL = "http://sun.ap.freescale.net/images/shuo/connector/nonexistent_video.mp4"
+
 ###################################### FIXTURES ###################################################
 ###################################################################################################
 
@@ -200,6 +204,33 @@ def test_single_message_video_data_uri(client, load_qwen_vl_model, slow_down_tes
     content = response.json()["choices"][0]["message"]["content"]
     assert len(content) > 0
     print(f"Video description (data URI): {content}")
+
+
+def test_single_message_video_http_url(client, load_qwen_vl_model, slow_down_tests):
+    """Test request with single message containing video downloaded from HTTP URL."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "What do you see in this video?"},
+                        {"type": "video_url", "video_url": {"url": VIDEO_DOG_HTTP_URL}},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    assert response.json()["id"]
+    assert response.json()["choices"][0]["message"]["content"]
+
+    content = response.json()["choices"][0]["message"]["content"]
+    assert len(content) > 0
+    print(f"Video description (HTTP URL): {content}")
 
 
 def test_single_message_long_video(client, load_qwen_vl_model, slow_down_tests):
@@ -844,6 +875,30 @@ def test_request_with_invalid_data_uri(client, load_qwen_vl_model, slow_down_tes
                     "content": [
                         {"type": "text", "text": "Analyze this."},
                         {"type": "video_url", "video_url": {"url": "data:invalid"}},
+                    ],
+                }
+            ],
+        },
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+
+def test_request_with_invalid_video_url(client, load_qwen_vl_model, slow_down_tests):
+    """Test request with HTTP URL pointing to a non-existent video."""
+    response = client.post(
+        "/v1/chat/completions/",
+        json={
+            "model": TEST_QWEN_VL_VIDEO_MODEL_NAME,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": "Describe this video."},
+                        {
+                            "type": "video_url",
+                            "video_url": {"url": INVALID_VIDEO_HTTP_URL},
+                        },
                     ],
                 }
             ],

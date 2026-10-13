@@ -14,6 +14,7 @@ import json
 import os
 import tempfile
 import platform
+import requests
 from typing import override, cast
 
 from fastapi import HTTPException, status
@@ -199,6 +200,31 @@ class QwenVL(Llm):
                 ) from e
         self.temp_files.clear()
 
+    def download_http_url(self, url: str) -> str:
+        """Download a file from an HTTP/HTTPS URL and save to /tmp using the original filename"""
+        try:
+            filename = os.path.basename(url.split("?")[0])
+            file_path = os.path.join(tempfile.gettempdir(), filename)
+            logger.info(f"Downloading from URL: {url} -> {file_path}")
+            response = requests.get(url)
+            response.raise_for_status()
+            with open(file_path, "wb") as f:
+                f.write(response.content)
+            self.temp_files.append(file_path)
+            return file_path
+        except requests.RequestException as e:
+            logger.error(f"Failed to download from URL {url}: {e}")
+            raise HTTPException(
+                detail=f"Failed to download from URL: {url}",
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY
+            ) from e
+        except Exception as e:
+            logger.error(f"Saving {url} error: {e}")
+            raise HTTPException(
+                detail=f"Saving {url} error.",
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY
+            ) from e
+
     def decode_data_uri(self, data_uri: str, media_type: str) -> str:
         """Decode data URI and save to temporary file"""
         if ',' not in data_uri:
@@ -306,7 +332,9 @@ class QwenVL(Llm):
         # time below and only the text-only history is trimmed.
         media_block = None
         if latest_video:
-            if latest_video.startswith("data:"):
+            if latest_video.startswith("http://") or latest_video.startswith("https://"):
+                latest_video = self.download_http_url(latest_video)
+            elif latest_video.startswith("data:"):
                 # Handle data URI
                 if "," not in latest_video:
                     logger.error(f"Invalid data URI format: {latest_video}")
@@ -343,8 +371,10 @@ class QwenVL(Llm):
 
         if last_image_url:
             # Only process the last image (multiple images not supported)
-            # Handle data URI or file path
-            if last_image_url.startswith('data:'):
+            # Handle data URI, HTTP URL, or file path
+            if last_image_url.startswith("http://") or last_image_url.startswith("https://"):
+                image_path = self.download_http_url(last_image_url)
+            elif last_image_url.startswith('data:'):
                 image_path = self.decode_data_uri(last_image_url, "image")
             else:
                 image_path = last_image_url
