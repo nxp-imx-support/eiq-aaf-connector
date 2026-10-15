@@ -13,5 +13,6 @@ from .HfLlm import HfLlm
 from .Llm import Llm
 from .LlmFactory import LlmFactory
 from .QwenVL import QwenVL
+from .Qwen3VL import Qwen3VL
 
-__all__ = ["Llm", "LlmFactory", "HfLlm", "QwenVL"]
+__all__ = ["Llm", "LlmFactory", "HfLlm", "QwenVL", "Qwen3VL",]
