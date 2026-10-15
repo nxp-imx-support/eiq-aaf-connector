@@ -315,7 +315,7 @@ def test_completion_params_success(client, load_model):
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": "Say hello."}],
             "temperature": 0.12,
-            "generate_max_tokens": 1,
+            "max_completion_tokens": 1,
         },
     )
     assert response.status_code == status.HTTP_200_OK, response.json()
@@ -367,11 +367,84 @@ def test_completion_params_multiple_params(client, load_model):
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": "Say hello."}],
             "temperature": 0.9,
-            "generate_max_tokens": 200,
+            "max_completion_tokens": 200,
             "top_p": 0.95,
         },
     )
     assert response.status_code == status.HTTP_200_OK
+
+
+def test_completion_params_max_completion_tokens(client, load_model, slow_down_tests):
+    """Test that max_completion_tokens takes effect and caps the number of generated tokens."""
+    # Shouldn't enable cache for this test
+    prompt = "Write a sentence with no less than 50 tokens."
+
+    # Greedy strategy for a deterministic, long answer; high limit must not truncate it
+    response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 2047,
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK, response.json()
+    completion_tokens = response.json()["usage"]["completion_tokens"]
+    assert completion_tokens > 10, (
+        f"Expected more than 10 generated tokens with max_completion_tokens=2047, "
+        f"got {completion_tokens}"
+    )
+    print(f"max_completion_tokens=2047 produced {completion_tokens} tokens")
+
+    # Same request with a tight limit; generation must stop near the limit
+    response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 10,
+        },
+    )
+    assert response.status_code == status.HTTP_200_OK, response.json()
+    completion_tokens = response.json()["usage"]["completion_tokens"]
+    # Extra 1 token for EOS, 
+    # 4 tokens for speculative scenario although it hasn't been supported
+    assert completion_tokens < 10 + 6, (
+        f"Expected fewer than 16 generated tokens with max_completion_tokens=10, "
+        f"got {completion_tokens}"
+    )
+    print(f"max_completion_tokens=10 produced {completion_tokens} tokens")
+
+    # Test edge case max_completion_tokens=1
+    for prompt in ["Answer yes or no!", "Say a sentence starting with yes"]:
+        response = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": TEST_MODEL_NAME,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.0,
+                "top_k": 0,
+                "top_p": 0.0,
+                "max_completion_tokens": 1,
+            },
+        )
+        assert response.status_code == status.HTTP_200_OK, response.json()
+        content = response.json()["choices"][0]["message"]["content"]
+        assert content.strip().lower() in ("yes", "no"), (
+            f"Expected answer to be 'yes' or 'no' (case insensitive) with "
+            f"max_completion_tokens=1, got {content!r}"
+        )
+        completion_tokens = response.json()["usage"]["completion_tokens"]
+        assert completion_tokens == 2, (
+            f"Expected exactly 2 completion tokens with max_completion_tokens=1, "
+            f"got {completion_tokens}"
+        )
 
 
 def test_completion_params_empty_json(client):

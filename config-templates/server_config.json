@@ -16,7 +16,7 @@
     },
 
     "llm_params": {
-        "generate_max_tokens": 512,
+        "max_completion_tokens": 512,
         "seed": 42,
         "temperature": 0,
         "top_k": 0,

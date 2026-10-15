@@ -26,7 +26,7 @@ from src.eiq_aaf_connector.models.models import LlmConfig, LLMParams, ServerConf
 @pytest.fixture
 def llm_params() -> LLMParams:
     return LLMParams(
-        generate_max_tokens=512,
+        max_completion_tokens=512,
         seed=42,
         temperature=0.0,
         top_k=0,

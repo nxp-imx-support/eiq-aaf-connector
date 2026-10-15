@@ -216,7 +216,7 @@ class LlmConfig(BaseModel):
     ara_endpoint: int | None = None
 
     # Optional per-model param overrides sent in the POST /v1/models body
-    #    "generate_max_tokens": 512,
+    #    "max_completion_tokens": 512,
     #    "seed": 42,
     #    "temperature": 0.0,
     #    "top_k": 0,

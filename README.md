@@ -107,7 +107,7 @@ The LLM generation parameters are as follows:
 
 | Parameter | Type | Required | Default | Description | Valid Values | Example |
 |-----------|------|----------|---------|-------------|--------------|---------|
-| `generate_max_tokens` | integer | Yes | `512` | Maximum number of tokens to generate in the response | Any integer | `512` |
+| `max_completion_tokens` | integer | Yes | `512` | Maximum number of tokens to generate in the response | Any integer | `512` |
 | `seed` | integer | Yes | `42` | Random seed for reproducible generation | Any integer | `42` |
 | `temperature` | float | Yes | `0.0` | Controls randomness in token selection. Lower values make output more deterministic | 0.0 - 2.0 | `0.0` |
 | `top_k` | integer | Yes | `0` | Limits sampling to top K most likely tokens. 0 disables top-k filtering | ≥ 0 | `0` |
@@ -163,7 +163,7 @@ Notes:
     "model_tokenizer_path": "/usr/share/llm/{}/tokenizer",
 
     "llm_params": {
-        "generate_max_tokens": 512,
+        "max_completion_tokens": 512,
         "seed": 42,
         "temperature": 0.0,
         "top_k": 0,

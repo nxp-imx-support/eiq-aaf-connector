@@ -22,7 +22,7 @@ class LLMParams(OverridableBaseModel):
 
     model_config = ConfigDict(validate_assignment=True, frozen=True)
 
-    generate_max_tokens: int
+    max_completion_tokens: int
     seed: int
     temperature: float = Field(ge=0.0, le=2.0)
     top_k: int = Field(ge=0)

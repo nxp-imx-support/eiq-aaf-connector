@@ -160,6 +160,9 @@ class Llm(ABC):
         if "top_p" in llm_params.model_fields_set:
             ara_generation_config.top_p = llm_params.top_p
 
+        if "max_completion_tokens" in llm_params.model_fields_set:
+            ara_generation_config.max_length = llm_params.max_completion_tokens
+
         return ara_generation_config
 
     def _create_tool_logits_processor(self, tools_schema: str | None = None):
