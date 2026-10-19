@@ -1,7 +1,7 @@
 Source: eiq-aaf-connector
 Section: python
 Priority: optional
-Maintainer: NXP
+Maintainer: Shuo Zhang <shuo.zhang@nxp.com>
 Standards-Version: 4.6.0
 Build-Depends: dh-python,
                python3-dev,
