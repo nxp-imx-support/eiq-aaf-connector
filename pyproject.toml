@@ -1,6 +1,6 @@
 [project]
 name = "eiq-aaf-connector"
-version = "2.2"
+version = "2.3"
 description = "eIQ AAF Connector - REST-based server for LLM inference on ARA devices"
 readme = "README.md"
 authors = [

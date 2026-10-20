@@ -1,3 +1,9 @@
+eiq-aaf-connector (2.3) Released; urgency=medium
+
+* Update Connector to 2.3 release
+
+ -- Shuo Zhang <shuo.zhang@nxp.com>  Mon, 19 Oct 2026 23:23:30 +0800
+
 eiq-aaf-connector (2.2) Released; urgency=medium
 
   * Update Connector to 2.2 release

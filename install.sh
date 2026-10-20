@@ -139,7 +139,7 @@ warning() {
 
 # Package information
 PACKAGE_NAME="eIQ AAF Connector"
-PACKAGE_VERSION="2.2"
+PACKAGE_VERSION="2.3"
 
 # Display header
 header "${PACKAGE_NAME} v${PACKAGE_VERSION} - Installation"
@@ -191,7 +191,7 @@ source "/usr/share/eiq/aaf-connector/venv/bin/activate"
 
 section "Installing dependencies in venv"
 uv pip install --no-progress /usr/share/python-wheels/optimum_ara-1.1.1-py3-none-any.whl
-uv pip install --no-progress /usr/share/python-wheels/eiq_aaf_connector-2.2-py3-none-any.whl
+uv pip install --no-progress /usr/share/python-wheels/eiq_aaf_connector-${PACKAGE_VERSION}-py3-none-any.whl
 success "Python packages installed"
 
 deactivate
