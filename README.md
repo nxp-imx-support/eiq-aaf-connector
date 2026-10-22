@@ -212,6 +212,63 @@ curl -H 'Content-Type: application/json' -d '{"model":"qwen2.5-image-3B","messag
 - Converting the tool schema to the State Machine used in Guided Generation is a computationally intensive process which may take a significant amount of time, depending on the number of tools and their complexity. After the schema is converted, it is cached for subsequent requests, which results in much reduced overhead.
 - To help decide if Guided Generation overhead is appropiate for a particular use case, the Connector provides a dedicated benchmark endpoint in POST /bench/guided_gen_perf. Its syntax is identical to the chat/completions endpoint, but it will only run the Guided Generation process without a model (by choosing random tokens), and will return timing information for schema conversion and per-token constraint generation across multiple runs. This endpoint does not use caching, so it will always measure the full overhead.
 
+#### V. Inference Metrics and History
+The Connector records a performance snapshot for every completed inference (streaming and non-streaming) and exposes it per model:
+
+```bash
+curl "http://localhost:8000/metrics/?model_name=qwen3-4b"
+```
+
+Response shape (`last` is the most recent inference, `history` holds the previous inferences, newest first, without repeating `last`; up to 100 entries in total):
+```json
+{
+  "qwen3-4b": {
+    "last": {
+      "ttft": 1.297,
+      "generation_time": 1.422,
+      "tps": 9.85,
+      "input_tokens": 10,
+      "output_tokens": 15,
+      "timestamp": 1792207427.598,
+      "request_id": "dur-test-1",
+      "total_time": 3.143,
+      "prep_time": 0.214
+    },
+    "history": [ { "...": "same fields as last" } ]
+  }
+}
+```
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `ttft` | s | Time to first token, measured on the NPU from generation start. |
+| `generation_time` | s | Time to generate the remaining tokens after the first one. |
+| `tps` | tokens/s | Decode speed: `(output_tokens - 1) / generation_time`. |
+| `input_tokens` / `output_tokens` | tokens | Prompt and generated token counts. |
+| `timestamp` | Unix epoch s | When the snapshot was recorded (end of generation). |
+| `request_id` | string | Value of the `X-Request-ID` header of the request, or `null` if not sent. |
+| `total_time` | s | Connector wall time from request received to last token. |
+| `prep_time` | s | Connector wall time from request received to generation start (prompt preparation, guided-generation setup and, for non-streaming requests, waiting for the NPU endpoint). |
+
+Notes:
+- `ttft + generation_time` is the time spent on the NPU; `prep_time` is what happens before it. The small remainder of `total_time` covers final token handling and metrics recording.
+- The endpoint only reports what has already been recorded; it does not trigger a new measurement.
+- History is kept in memory per model and is lost when the Connector restarts.
+
+**Correlating a request with its metrics.** Send a unique `X-Request-ID` header with `POST /v1/chat/completions`; the snapshot of that inference carries the same value in `request_id`, so a client can pick its own entry from `last` or `history` even when several clients share the same model:
+
+```bash
+curl http://localhost:8000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "X-Request-ID: my-call-42" \
+  -d '{"model": "qwen3-4b", "messages": [{"role": "user", "content": "Say hi"}], "stream": true}'
+
+curl -s "http://localhost:8000/metrics/?model_name=qwen3-4b" \
+  | jq '.["qwen3-4b"] | [.last] + .history | .[] | select(.request_id == "my-call-42")'
+```
+
+For streaming requests the snapshot is recorded before the final chunk is sent, so it is available as soon as the stream ends. The eIQ AAF orchestrator uses this mechanism when `connector_metrics` is enabled for an agent: each LLM call gets its own `X-Request-ID`, and the matching snapshot appears under `connector_metrics` in the agent's `/metrics`.
+
 ## Feature Matrix
 
 | Feature | Text LLM | Qwen2.5-VL |
