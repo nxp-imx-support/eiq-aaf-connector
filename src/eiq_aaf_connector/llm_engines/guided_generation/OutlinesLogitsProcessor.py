@@ -97,7 +97,7 @@ class OutlinesLogitsProcessor(CustomLogitsProcessor):
         # Build regex from schema or use provided regex
         if schema is not None:
             self.schema = schema
-            self.regex = build_regex_from_schema(schema, whitespace_pattern=r"[\n\t ]*")
+            self.regex = build_regex_from_schema(schema, whitespace_pattern=r"[ ]?")
         elif regex is not None:
             self.regex = regex
             self.schema = None
