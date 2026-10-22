@@ -13,6 +13,7 @@ from ..config.LoggerConfig import get_logger
 from .HfLlm import HfLlm
 from .Llm import Llm
 from .QwenVL import QwenVL
+from .Qwen3VL import Qwen3VL
 
 logger = get_logger(__name__)
 
@@ -23,9 +24,11 @@ class LlmFactory:
         "text": HfLlm,
         # The difference would be inside the class, class will check its own type to know if load image or vl processor
         "qwen_vl_video": QwenVL,
-        "qwen_vl_image": QwenVL,
-        # Accepts both video and image input
+        "qwen_vl_image": QwenVL, 
         "qwen_vl_multimodal": QwenVL,
+        "qwen3_vl_video": Qwen3VL,
+        "qwen3_vl_image": Qwen3VL,
+        "qwen3_vl_multimodal": Qwen3VL, 
     }
 
     @staticmethod
