@@ -341,6 +341,14 @@ class MetricsResponse(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     timestamp: float = 0.0
+    # Client-supplied X-Request-ID of the inference, used to correlate this
+    # snapshot with the caller's own per-call metrics. None when not sent.
+    request_id: str | None = None
+    # Seconds from request received by the connector to the last token, and
+    # from request received to generation start (prompt prep, guided-generation
+    # setup). None when the request start time is unknown.
+    total_time: float | None = None
+    prep_time: float | None = None
 
 class MetricsHistoryResponse(BaseModel):
     """Response for the /metrics endpoint: last inference plus rolling history.

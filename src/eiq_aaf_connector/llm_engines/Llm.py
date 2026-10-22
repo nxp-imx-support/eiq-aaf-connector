@@ -274,6 +274,7 @@ class Llm(ABC):
         inputs: dict,
         generation_config: AraGenerationConfig,
         tools_schema: str | None = None,
+        timing: dict | None = None,
     ) -> AsyncGenerator[str]:
         """
         Asynchronously generate streaming response tokens from the model.
@@ -344,6 +345,8 @@ class Llm(ABC):
         self._active_generations.append(thread)
         logger.debug(f"Active generations: {len(self._active_generations)}")
 
+        if timing is not None:
+            timing["gen_start"] = time.time()
         thread.start()
 
         # Yield tokens as they become available
@@ -398,7 +401,7 @@ class Llm(ABC):
             if thread_exception is not None:
                 raise thread_exception
 
-    async def get_full_response(self, request: ChatRequest, llm_params: LLMParams, do_benchmark: bool = False) -> ChatResponse:
+    async def get_full_response(self, request: ChatRequest, llm_params: LLMParams, do_benchmark: bool = False, request_id: str | None = None, received_at: float | None = None) -> ChatResponse:
         """
         Generate a complete response for the given chat request.
 
@@ -425,10 +428,12 @@ class Llm(ABC):
             llm_params=llm_params
         )
 
+        timing: dict = {}
         token_generator = self.response_generator(
             inputs=inputs,
             generation_config=generation_config,
             tools_schema=tools_schema,
+            timing=timing,
         )
 
         if do_benchmark:
@@ -456,7 +461,9 @@ class Llm(ABC):
         # next /metrics/ call, since nothing else in the request path called
         # get_performance() before this fix, leaving the history permanently
         # empty.
-        self.get_performance()
+        self.get_performance(
+            request_id=request_id, received_at=received_at, gen_start=timing.get("gen_start")
+        )
 
         return ChatResponse(
             id=str(f"chatcmpl-{uuid.uuid4()}"),
@@ -470,7 +477,7 @@ class Llm(ABC):
             ),
         )
 
-    async def get_response_stream(self, request: ChatRequest, llm_params: LLMParams) -> AsyncGenerator[str, Any]:
+    async def get_response_stream(self, request: ChatRequest, llm_params: LLMParams, request_id: str | None = None, received_at: float | None = None) -> AsyncGenerator[str, Any]:
         """
         Generate a streaming response for the given chat request.
 
@@ -547,7 +554,9 @@ class Llm(ABC):
             logger.warning("""Per-token streaming is not supported for Non-Native Tool parsers. Full response will be streamed in a single chunk.
                               To get full streaming functionality, either disable tool calling for this model or use one which supports Native Tool Parsing.
                            """)
-            response = await self.get_full_response(request, llm_params)
+            response = await self.get_full_response(
+                request, llm_params, request_id=request_id, received_at=received_at
+            )
             response = response.choices[0].message
 
             if response.content == "":
@@ -596,12 +605,14 @@ class Llm(ABC):
 
         yield serialize_chunk(response_chunk)
 
+        timing: dict = {}
         response_generator = self.response_generator(
             inputs=token_ids,
             generation_config=self._ara_generation_config_with_overrides(
                 llm_params=llm_params
             ),
             tools_schema=tools_schema,
+            timing=timing,
         )
 
         # Number of tool calls streamed so far. Each call carries its own
@@ -633,6 +644,16 @@ class Llm(ABC):
         # Send final response chunk to indicate generation is complete. If any
         # tool call was streamed, the terminal reason is "tool_calls".
         finish_reason = "tool_calls" if tool_calls_emitted else "stop"
+
+        # Record this completed inference's performance snapshot (see
+        # get_full_response for why this call is required here too: the
+        # streaming path never goes through get_full_response). Done before
+        # the final chunk so a client reading /metrics/ right after the
+        # stream ends always finds this inference's entry.
+        self.get_performance(
+            request_id=request_id, received_at=received_at, gen_start=timing.get("gen_start")
+        )
+
         response_chunk = CompletionsChunk(
             id=stream_id,
             object="chat.completion.chunk",
@@ -642,14 +663,12 @@ class Llm(ABC):
         )
         yield serialize_chunk(response_chunk)
 
-        # Record this completed inference's performance snapshot (see
-        # get_full_response for why this call is required here too: the
-        # streaming path never goes through get_full_response, so without
-        # this call get_performance()/history stays empty for every
-        # streaming request).
-        self.get_performance()
-
-    def get_performance(self) -> MetricsResponse:
+    def get_performance(
+        self,
+        request_id: str | None = None,
+        received_at: float | None = None,
+        gen_start: float | None = None,
+    ) -> MetricsResponse:
         """
         Get performance statistics for the most recently completed inference,
         and append the snapshot to the rolling history (see _metrics_history).
@@ -678,22 +697,30 @@ class Llm(ABC):
                 self.model._generated_tokens_count - 1
             ) / self.model._token_generation_time
 
+        now = time.time()
         snapshot = MetricsResponse(
             ttft=self.model._ttft,
             generation_time=self.model._token_generation_time,
             tps=token_rate,
             input_tokens=num_tokens,
             output_tokens=self.model._generated_tokens_count,
-            timestamp=time.time(),
+            timestamp=now,
+            request_id=request_id,
+            total_time=(now - received_at) if received_at is not None else None,
+            prep_time=(
+                (gen_start - received_at)
+                if received_at is not None and gen_start is not None
+                else None
+            ),
         )
         self._metrics_history.append(snapshot)
         return snapshot
 
     def get_performance_history(self) -> MetricsHistoryResponse:
         """
-        Get the last completed inference plus the rolling history of past
-        inferences (up to maxlen=100, newest first), analogous to the
-        orchestrator's GET /metrics {last_request, history} shape.
+        Get the last completed inference plus the rolling history of previous
+        inferences (newest first, excluding the one in "last"), analogous to
+        the orchestrator's GET /metrics {last_request, history} shape.
 
         Calling this does NOT itself read fresh stats off self.model (that
         only happens on get_performance(), called once per inference by the
@@ -703,7 +730,7 @@ class Llm(ABC):
             MetricsHistoryResponse: last snapshot and history list.
         """
         last = self._metrics_history[-1] if self._metrics_history else None
-        history = list(reversed(self._metrics_history))
+        history = list(reversed(self._metrics_history))[1:]
         return MetricsHistoryResponse(last=last, history=history)
 
 

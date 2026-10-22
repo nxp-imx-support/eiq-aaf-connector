@@ -146,8 +146,10 @@ async def remove_model(model_name: str):
 
 
 @app.post("/v1/chat/completions", response_model=ChatResponse)
-async def chat_completions(req: ChatRequest):
+async def chat_completions(req: ChatRequest, request: Request):
     start_time = time.time()
+    # Optional client correlation id; stored with this inference's metrics.
+    request_id = request.headers.get("x-request-id")
 
     # Logging request details when logger is set to DEBUG
     if logger.isEnabledFor(logging.DEBUG):
@@ -213,6 +215,8 @@ async def chat_completions(req: ChatRequest):
                 content=model.get_response_stream(
                     request=req,
                     llm_params=llm_params,
+                    request_id=request_id,
+                    received_at=start_time,
                 ),
                 media_type="text/event-stream",
             )
@@ -227,7 +231,9 @@ async def chat_completions(req: ChatRequest):
                     f"[INFERENCE QUEUE] Endpoint {endpoint_id} lock acquired - non-streaming {req.model}"
                 )
                 inference_start = time.time()
-                response = await model.get_full_response(req, llm_params=llm_params)
+                response = await model.get_full_response(
+                    req, llm_params=llm_params, request_id=request_id, received_at=start_time
+                )
                 inference_time = (time.time() - inference_start) * 1000
             logger.debug(
                 f"[INFERENCE QUEUE] Endpoint {endpoint_id} lock released after non-streaming {req.model}"
