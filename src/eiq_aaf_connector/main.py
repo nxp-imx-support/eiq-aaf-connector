@@ -15,8 +15,10 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
+
 from pydantic import ValidationError
 
 from .ara_endpoints import get_devices_info
@@ -264,6 +266,33 @@ async def chat_completions(req: ChatRequest):
 
     return response
 
+# Cancel a model response with the given model_id
+# POST /response/{response_id}/cancel endpoint
+@app.post("/v1/models/{model_name}/cancel")
+async def cancel_model_inference(model_name: str):
+    """
+    Cancel all active inference requests for a specific model.
+    Args:
+        model_name: The name of the model to cancel inference for
+    """
+    try:
+        model = model_manager.models[model_name]
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Model not found.")
+
+    if not model.ready:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Model is not ready.",
+        )
+
+    # Cancel all active generations for this model
+    cancelled_count = model.cancel_all_generations()
+
+    return {
+        "detail": f"Cancelled {cancelled_count} active request(s) for model: {model_name}",
+        "model": model_name
+    }
 
 @app.get("/metrics/")
 async def display_metrics(model_name: str):

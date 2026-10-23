@@ -108,6 +108,7 @@ class Llm(ABC):
         self.model: AraModelForCausalLM | None = None
         self._model_generation_config = AraGenerationConfig.from_pretrained(self.model_path)
         self.custom_logits_processor = None
+
         self.model_type = model_type
         self.supports_semantic_cache = False
         self.ara_endpoint = ara_endpoint
@@ -116,7 +117,53 @@ class Llm(ABC):
         #For QwenVL image or video temp files tracking
         self.temp_files = []
 
+        # Track active generation threads
+        self._active_generations = []
+        self._cancel_event = threading.Event()
+        logger.info(f"Initialized {self.__class__.__name__} for model: {self._name}")
+
+    def cancel_all_generations(self):
+        """Cancel all active generation requests.
+
+        This performs two coordinated actions:
+        - Calls self.model.stop() on the ARA backend.
+        - Sets the connector-side _cancel_event so the token-yield loop stops
+           forwarding tokens to the client.
+
+        """
+        active_count = len(self._active_generations)
+        logger.info(f"Cancelling {active_count} active generation(s)")
+
+        if active_count == 0:
+            logger.debug("No active generations to cancel")
+            return 0
+
+        # Signal the connector-side yield loop to stop forwarding tokens.
+        self._cancel_event.set()
+
+        # Signal the ARA backend to break out of its generation loop.
+        if self.model is not None and hasattr(self.model, "stop"):
+            try:
+                logger.info("Calling model.stop() to abort ARA generation")
+                self.model.stop()
+            except Exception as e:
+                logger.warning(f"model.stop() raised an exception: {e}")
+
+        # Wait for threads to finish (with timeout)
+        for thread in self._active_generations:
+            if thread.is_alive():
+                logger.debug(f"Waiting for thread {thread.name} to finish")
+                thread.join(timeout=2.0)
+                if thread.is_alive():
+                    logger.warning(f"Thread {thread.name} did not finish within timeout")
+
+        # Clear tracking
+        self._active_generations.clear()
+        self._cancel_event.clear()
+        return active_count
+
     def set_tool_parser(self, tool_calling: str):
+
         tool_parser_factory = ToolParserFactory()
         self.tool_parser = tool_parser_factory.create(tool_calling)
 
@@ -249,6 +296,7 @@ class Llm(ABC):
             "generation_config": generation_config,
         }
 
+
         if custom_processor:
             generation_kwargs["custom_logits_processor"] = custom_processor
 
@@ -272,17 +320,33 @@ class Llm(ABC):
                 )
 
             try:
+                # Check for cancellation before generation
+                if self._cancel_event.is_set():
+                    logger.info("Generation cancelled before start")
+                    return
+
                 self.model.generate(**generation_kwargs)
+
             except Exception as e:
                 thread_exception = e
                 logger.error(f"Exception in generation thread: {e}")
 
         thread = threading.Thread(target=generate_with_exception_handling)
+
+        # Add thread to active list before starting
+        self._active_generations.append(thread)
+        logger.debug(f"Active generations: {len(self._active_generations)}")
+
         thread.start()
 
         # Yield tokens as they become available
         try:
             while True:
+                # Check for cancellation
+                if self._cancel_event.is_set():
+                    logger.info("Generation cancelled by request")
+                    break
+
                 # Check if thread had an exception before waiting for next token
                 if thread_exception is not None:
                     break
@@ -291,6 +355,8 @@ class Llm(ABC):
                 if not thread.is_alive() and thread_exception is None:
                     # Thread finished, get remaining tokens and break
                     async for remaining_token in streamer:
+                        if self._cancel_event.is_set():
+                            break
                         logger.debug(remaining_token)
                         yield remaining_token
                     break
@@ -303,10 +369,23 @@ class Llm(ABC):
                     # Normal end of generation
                     break
                 except TimeoutError:
+                    # Check if cancelled during timeout
+                    if self._cancel_event.is_set():
+                        logger.info("Generation cancelled during timeout")
+                        break
                     # Timeout waiting for token, loop back to check thread status
                     continue
-
+        except GeneratorExit:
+            # Client disconnected - this is automatic in Python
+            logger.info("Client disconnected, stopping generation")
+            self._cancel_event.set()
+            raise
         finally:
+            # Cleanup: Always remove thread from tracking
+            if thread in self._active_generations:
+                self._active_generations.remove(thread)
+                logger.debug(f"Active generations: {len(self._active_generations)}")
+
             thread.join(timeout=5.0)
             # Final check for exception after thread completes
             if thread_exception is not None:

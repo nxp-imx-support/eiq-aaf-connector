@@ -664,6 +664,86 @@ def test_metrics(client, load_model):
     assert response.json()
 
 
+# Test cancelation during inference
+def test_cancel_model_inference_during_generation(client, load_model):
+    """Test that cancelling a model mid-generation actually truncates the response.
+
+    Flow:
+      1. Run a long-generation request to completion and record its token count
+         as the uncancelled baseline.
+      2. Re-issue the exact same request on a background thread, give the model
+         a short head start to begin generating, then call the cancel endpoint
+         while generation is still in flight.
+      3. Wait for the (now-cancelled) request to return and verify it produced
+         fewer completion tokens than the baseline, proving the cancel request
+         actually interrupted an in-progress generation rather than being a
+         no-op.
+    """
+    import threading
+
+    prompt = (
+        "Write a very long, detailed short story (at least 300 words) about a "
+        "traveler exploring an ancient forest, describing the sights, sounds, "
+        "and creatures encountered along the way."
+    )
+
+    request_body = {
+        "model": TEST_MODEL_NAME,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.0,
+        "top_k": 0,
+        "top_p": 0.0,
+        "max_completion_tokens": 500,
+    }
+
+    # Step 1: Baseline - let generation run to completion uninterrupted.
+    baseline_response = client.post("/v1/chat/completions", json=request_body)
+    assert baseline_response.status_code == status.HTTP_200_OK, baseline_response.json()
+    baseline_tokens = baseline_response.json()["usage"]["completion_tokens"]
+    assert baseline_tokens > 20, (
+        f"Expected a long baseline generation (>20 tokens), got {baseline_tokens}. "
+        "Test prompt/max_completion_tokens may need tuning for this model."
+    )
+    print(f"Baseline (uncancelled) completion_tokens: {baseline_tokens}")
+
+    # Step 2: Re-issue the same request in the background, then cancel it
+    # while it is still generating.
+    result = {}
+
+    def run_inference():
+        result["response"] = client.post("/v1/chat/completions", json=request_body)
+
+    inference_thread = threading.Thread(target=run_inference)
+    inference_thread.start()
+
+    # Give the model a short head start so generation is actually in progress
+    # (but well short of completing) before we cancel it.
+    time.sleep(5.0)
+
+    cancel_response = client.post(f"/v1/models/{TEST_MODEL_NAME}/cancel")
+    assert cancel_response.status_code == status.HTTP_200_OK, cancel_response.json()
+    cancel_body = cancel_response.json()
+    assert cancel_body["model"] == TEST_MODEL_NAME
+    print(f"Cancel response: {cancel_body['detail']}")
+
+    inference_thread.join(timeout=60)
+    assert not inference_thread.is_alive(), (
+        "Inference thread did not finish within timeout after cancellation"
+    )
+
+    inference_response = result["response"]
+    assert inference_response.status_code == status.HTTP_200_OK, inference_response.json()
+    inference_tokens = inference_response.json()["usage"]["completion_tokens"]
+    print(f"Cancelled completion_tokens: {inference_tokens}")
+
+    # Step 3: The cancelled generation must be shorter than the uncancelled
+    # baseline, proving the cancel request interrupted it mid-generation.
+    assert inference_tokens < baseline_tokens, (
+        f"Expected cancelled generation ({inference_tokens} tokens) to be shorter than "
+        f"uncancelled baseline generation ({baseline_tokens} tokens)"
+    )
+
+
 ###################################################################################################
 ###################################### MISC #######################################################
 ###################################################################################################
