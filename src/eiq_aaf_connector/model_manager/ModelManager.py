@@ -87,7 +87,6 @@ class ModelManager:
             "max_prompt_size": model_config.max_prompt_size,
             "tool_calling": model_config.tool_calling,
             "llm_path": model_config.llm_path,
-            "tokenizer_path": model_config.tokenizer_path,
             # The intention of this is to let the model class know what type is the model to load (for Qwen VL class to Image or Video)
             "server_config": self.server_config,
             "model_type": model_config.type,

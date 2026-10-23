@@ -32,8 +32,8 @@ def benchmark_guided_generation(req: ChatRequest):
             detail="Request must include tools for testing",
         )
 
-    tokenizer_path = f"/usr/share/llm/{req.model}/tokenizer"
-    tokenizer = AutoTokenizer.from_pretrained(os.path.realpath(tokenizer_path))
+    model_path = f"/usr/share/llm/{req.model}"
+    tokenizer = AutoTokenizer.from_pretrained(os.path.realpath(model_path))
 
     NUM_BENCHMARK_RUNS = 10
     NUM_ADVANCES = 100

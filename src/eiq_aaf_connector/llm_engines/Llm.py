@@ -69,7 +69,6 @@ class Llm(ABC):
         model_llm_params: dict[str, int | float] | None = None,
         tool_calling: str = "no",
         llm_path: str = "",
-        tokenizer_path: str = "",
         model_type: str = "",
         ara_endpoint: int | None = None,
     ):
@@ -80,25 +79,23 @@ class Llm(ABC):
             model_description: Description of the model.
             max_prompt_size: Max length of prompt in tokens.
             tool_calling: Whether to be able to call tools.
-            llm_path: Path to language model.
-            tokenizer_path: Path to tokenizer model.
+            llm_path: Path to language model. The tokenizer is expected to be
+                located in this same directory (model root path).
 
         """
 
         if llm_path == "":
             llm_path = server_config.model_config_path.format(model_name)
-        if tokenizer_path == "":
-            tokenizer_path = server_config.model_tokenizer_path.format(model_name)
 
         self.use_tools_gg = server_config.use_tool_guided_generation
         self.model_path = llm_path
 
-        if os.path.isdir(tokenizer_path):
+        if os.path.isdir(llm_path):
             self.tokenizer = AutoTokenizer.from_pretrained(
-                os.path.realpath(tokenizer_path), local_files_only=True
+                os.path.realpath(llm_path), local_files_only=True
             )
         else:
-            self.tokenizer = AutoTokenizer.from_pretrained(tokenizer_path)
+            self.tokenizer = AutoTokenizer.from_pretrained(llm_path)
 
         self._name = model_name
         self._description = model_description

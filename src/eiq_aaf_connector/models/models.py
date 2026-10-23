@@ -208,7 +208,6 @@ class LlmConfig(BaseModel):
     enabled: bool = False
 
     llm_path: str = ""
-    tokenizer_path: str = ""
 
     # Default value is the one for the Qwen2.5 model.
     max_prompt_size: int = 2047
@@ -278,7 +277,6 @@ class CacheFileRequest(BaseModel):
 
 class ServerConfig(BaseModel):
     model_config_path: str
-    model_tokenizer_path: str
     log_level: str
     use_tool_guided_generation: bool = False
     available_models: list[LlmConfig]

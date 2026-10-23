@@ -47,7 +47,6 @@ class TestModelManagerLoadModel:
         # Create a mock server config
         mock_server_config = ServerConfig(
             model_config_path="",
-            model_tokenizer_path="",
             log_level="",
             available_models=[],
             llm_params=self._llm_params_fixture,
@@ -69,7 +68,6 @@ class TestModelManagerLoadModel:
             type="text",
             tool_calling="",
             llm_path="/path/to/llm",
-            tokenizer_path="/path/to/tokenizer",
         )
 
         result = self.model_manager._ModelManager__load_model( # type: ignore
@@ -83,7 +81,6 @@ class TestModelManagerLoadModel:
         assert params["model_description"] == "Test model"
         assert params["tool_calling"] == ""
         assert params["llm_path"] == "/path/to/llm"
-        assert params["tokenizer_path"] == "/path/to/tokenizer"
         assert params["max_prompt_size"] == 2047
         assert params["model_type"] == "text"
         assert "server_config" in params
@@ -104,7 +101,6 @@ class TestModelManagerLoadModel:
             type="text",
             tool_calling="",
             llm_path="/path/to/llm",
-            tokenizer_path="/path/to/tokenizer",
         )
 
         result = self.model_manager._ModelManager__load_model( # type: ignore
@@ -118,7 +114,6 @@ class TestModelManagerLoadModel:
         assert params["model_description"] == "Test model"
         assert params["tool_calling"] == ""
         assert params["llm_path"] == "/path/to/llm"
-        assert params["tokenizer_path"] == "/path/to/tokenizer"
         assert params["max_prompt_size"] == 2047
         assert params["model_type"] == "text"
         assert "server_config" in params
@@ -138,7 +133,6 @@ class TestModelManagerLoadModel:
             type="invalid_type",
             tool_calling="",
             llm_path="/path/to/llm",
-            tokenizer_path="/path/to/tokenizer",
         )
 
         result = self.model_manager._ModelManager__load_model( # type: ignore
@@ -161,7 +155,6 @@ class TestModelManagerLoadModel:
             type="text",
             tool_calling="",
             llm_path="/new/path/to/llm",
-            tokenizer_path="/new/path/to/tokenizer",
         )
 
         result = self.model_manager._ModelManager__load_model( # type: ignore
@@ -183,7 +176,6 @@ class TestModelManagerLoadModel:
             type="text",
             tool_calling="",
             llm_path="",
-            tokenizer_path="",
             max_prompt_size=0,
         )
 
@@ -198,7 +190,6 @@ class TestModelManagerLoadModel:
         assert params["model_description"] == ""
         assert params["tool_calling"] == ""
         assert params["llm_path"] == ""
-        assert params["tokenizer_path"] == ""
         assert params["max_prompt_size"] == 0
         assert params["model_type"] == "text"
 
@@ -217,7 +208,6 @@ class TestModelManagerLoadModel:
             type="custom_type",
             tool_calling="non-native",
             llm_path="/custom/llm/path",
-            tokenizer_path="/custom/tokenizer/path",
             max_prompt_size=8888,
             ara_endpoint=0,
             llm_params=expected_llm_params,
@@ -232,13 +222,12 @@ class TestModelManagerLoadModel:
         assert params["model_description"] == "Parameter test"
         assert params["tool_calling"] == "non-native"
         assert params["llm_path"] == "/custom/llm/path"
-        assert params["tokenizer_path"] == "/custom/tokenizer/path"
         assert params["max_prompt_size"] == 8888
         assert params["model_type"] == "custom_type"
         assert "server_config" in params
         assert params["model_llm_params"] == expected_llm_params
         assert params["ara_endpoint"] == 0
-        assert len(params) == 10
+        assert len(params) == 9
 
     def test_load_model_background_tasks_none_explicitly(self):
         """Test model loading with explicitly None background tasks"""
@@ -251,7 +240,6 @@ class TestModelManagerLoadModel:
             type="text",
             tool_calling="",
             llm_path="/path",
-            tokenizer_path="/tokenizer",
         )
 
         result = self.model_manager._ModelManager__load_model( # type: ignore
@@ -275,7 +263,6 @@ class TestModelManagerInitialization:
             model_config_path="",
             log_level=log_level,
             available_models=available_models,
-            model_tokenizer_path="",
             llm_params=llm_params,
         )
 
@@ -295,7 +282,6 @@ class TestModelManagerInitialization:
             enabled=False,  # Model is disabled
             tool_calling="",
             llm_path="/path/to/llm",
-            tokenizer_path="/path/to/tokenizer",
         )
         mock_server_config = self.create_mock_server_config(
             llm_params=llm_params,
@@ -315,7 +301,6 @@ class TestModelManagerInitialization:
             enabled=True,
             tool_calling="",
             llm_path="/path/to/llm",
-            tokenizer_path="/path/to/tokenizer",
         )
         mock_server_config = self.create_mock_server_config(
             llm_params=llm_params,
@@ -345,7 +330,6 @@ class TestModelManagerInitialization:
             enabled=True,
             tool_calling="",
             llm_path="/path/to/llm",
-            tokenizer_path="/path/to/tokenizer",
         )
         mock_server_config = self.create_mock_server_config(
             llm_params=llm_params,
@@ -376,7 +360,6 @@ class TestModelManagerInitialization:
             enabled=True,
             tool_calling="native",
             llm_path="/path/to/enabled",
-            tokenizer_path="/path/to/tokenizer1",
         )
         disabled_model = LlmConfig(
             name="disabled_model",
@@ -385,7 +368,6 @@ class TestModelManagerInitialization:
             enabled=False,  # Disabled
             tool_calling="",
             llm_path="/path/to/disabled",
-            tokenizer_path="/path/to/tokenizer2",
         )
         mock_server_config = self.create_mock_server_config(
             llm_params=llm_params,
@@ -417,7 +399,6 @@ class TestModelManagerInitialization:
             enabled=True,
             tool_calling="",
             llm_path="/path/to/successful",
-            tokenizer_path="/path/to/tokenizer1",
         )
         model2 = LlmConfig(
             name="failing_model",
@@ -426,7 +407,6 @@ class TestModelManagerInitialization:
             enabled=True,
             tool_calling="",
             llm_path="/path/to/failing",
-            tokenizer_path="/path/to/tokenizer2",
         )
         mock_server_config = self.create_mock_server_config(
             llm_params=llm_params,

@@ -34,14 +34,13 @@ The default path of the file is `/usr/share/eiq/aaf_connector/server_config.json
 |-----------|------|----------|---------|-------------|---------|
 | `log_level` | string | Yes | `"INFO"` | Controls server log verbosity | `"DEBUG"`, `"INFO"`, `"WARNING"`, `"ERROR"` |
 | `model_config_path` | string | Yes | - | Template path for model config files (use `{}` for model name) | `/usr/share/llm/{}/` |
-| `model_tokenizer_path` | string | Yes | - | Template path for model tokenizer files (use `{}` for model name) | `"/usr/share/llm/{}/tokenizer"` |
 | `llm_params` | dict | Yes | - | Generation parameters for LLM inference | See LLM Parameters below |
 | `available_models` | array | Yes | - | List of available language models | See Model Parameters below |
 | `semantic_cache` | array | No | - | Controls semantic prompt caching | See Semantic Cache Parameters below |
 
 Notes:
 1. To capture requests and responses to the /v1/chat/completions endpoint, use DEBUG as the log level. Then, when sending a completion request, the server will log the latest full request and response JSONs to the latest_response.json file in the root of the project. This can be used for analysis and to easily reproduce issues.
-2. Assuming the models are all kept in storage using the same folder structure, the model_config_path and model_tokenizer_path parameters can be used to provide the default template, allowing users to skip the values in the JSON config for each model.The model name will be used to fill in the {} placeholder in the paths.
+2. Assuming the models are all kept in storage using the same folder structure, the model_config_path parameter can be used to provide the default template, allowing users to skip the value in the JSON config for each model. The model name will be used to fill in the {} placeholder in the path. The tokenizer is expected to be located in the same model root directory and is loaded automatically from there.
 3. Multiple models can be enabled and loaded at the same time. The client must specify which model to use in the request. Make sure the ARA2 model has enough memory to load all enabled models.
 
 
@@ -67,8 +66,7 @@ The model configuration parameters are as follows:
 |-----------|------|----------|---------|-------------|--------------|---------|
 | `name` | string | Yes | - | Unique model identifier | Alphanumeric, dots, hyphens, underscores | `"qwen2_5-7b"` |
 | `description` | string | Yes | - | Human-readable model description | Any non-empty string | `"Qwen2.5 7B instance"` |
-| `llm_path` | string | No | `""` | path to the llm config file. If missing, the template in model_config_path will be used. | `"valid_path"`, `""` | `"/usr/share/llm/qwen2_5-7b/config.json"` |
-| `tokenizer_path` | string | No | `""` | path to the tokenizer files. If missing, the template in model_tokenizer_path will be used. | `"valid path"`, `""` | `"/usr/share/llm/qwen2_5-7b/tokenizer"` |
+| `llm_path` | string | No | `""` | path to the model root directory (also used to load its tokenizer). If missing, the template in model_config_path will be used. | `"valid_path"`, `""` | `"/usr/share/llm/qwen2_5-7b"` |
 | `type` | string | No | `"text"` | Model functionality type. Only text supported currently. | `"text"` | `"text"` |
 | `tool_calling` | string | No | "none" | Tool calling support level | `"native"`, `"non-native"`, `"none"` | `"native"` |
 | `max_prompt_size` | integer | No | `2047` | Maximum input prompt size in tokens | 1 - 1,000,000 | `2047` |
@@ -100,7 +98,6 @@ Notes:
 {
     "log_level": "INFO",
     "model_config_path": "/usr/share/llm/{}/",
-    "model_tokenizer_path": "/usr/share/llm/{}/tokenizer",
 
     "llm_params": {
         "max_completion_tokens": 512,

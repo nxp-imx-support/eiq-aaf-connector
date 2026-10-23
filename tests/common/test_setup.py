@@ -34,8 +34,7 @@ TEST_QWEN_VL_IMAGE_MODEL_TYPE = "qwen_vl_image"
 QWEN_VL_IMAGE_SUPPORTS_VIDEO = False
 QWEN_VL_IMAGE_SUPPORTS_IMAGE = True
 
-
-TEST_TOKENIZER_PATH = f"/usr/share/llm/{TEST_MODEL_NAME}/tokenizer"
+TEST_TOKENIZER_PATH = f"/usr/share/llm/{TEST_MODEL_NAME}"
 
 TEST_MESSAGE = ChatMessage(role="user", content="Hello")
 

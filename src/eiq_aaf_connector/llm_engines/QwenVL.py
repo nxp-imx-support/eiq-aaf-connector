@@ -73,12 +73,12 @@ class QwenVL(Llm):
                 )
 
             if self.model_path:
-                self.processor = QwenVLProcessor(model_id=f"{self.model_path}/tokenizer")
+                self.processor = QwenVLProcessor(model_id=self.model_path)
             else:
                 logger.warning("No model_path provided, defaulting to whichever vision model the class inits itself with")
                 self.processor = QwenVLProcessor()
 
-            self.ImageProcessor = AutoProcessor.from_pretrained(f"{self.model_path}/tokenizer")
+            self.ImageProcessor = AutoProcessor.from_pretrained(self.model_path)
             self.VisionProcessor = process_vision_info
 
             # Generation (sampling) config is distinct from the model config.

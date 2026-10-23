@@ -2,7 +2,6 @@
     "log_level": "INFO",
 
     "model_config_path": "/usr/share/llm/{}/",
-    "model_tokenizer_path": "/usr/share/llm/{}/tokenizer",
     "use_tool_guided_generation": true,
 
     "semantic_cache": {
