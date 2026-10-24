@@ -99,10 +99,10 @@ class ModelManager:
         if llm:
             self.models[model_config.name] = llm
             if background_tasks:
-                background_tasks.add_task(llm.load_model)
+                background_tasks.add_task(_load_and_warm, llm)
                 return MMOpStatus.IN_PROGRESS
             else:
-                llm.load_model()
+                _load_and_warm(llm)
                 return MMOpStatus.SUCCESS
         else:
             return MMOpStatus.INVALID_REQUEST
@@ -129,3 +129,16 @@ class ModelManager:
     @property
     def models(self) -> dict[str, Llm]:
         return self._models
+
+
+def _load_and_warm(llm) -> None:
+    """Load the model, then pre-build the setup independent guided-generation
+    vocabulary so the first tool request does not pay for it."""
+    llm.load_model()
+    warm = getattr(llm, "warm_guided_generation", None)
+    if warm is None:
+        return
+    try:
+        warm()
+    except Exception as e:  # noqa: BLE001 - warm-up is best-effort
+        logger.warning(f"Guided generation warm-up failed for {llm.name}: {e}")

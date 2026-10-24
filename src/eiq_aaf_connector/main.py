@@ -171,6 +171,18 @@ async def chat_completions(req: ChatRequest, request: Request):
             detail="Model is loading. Try again later.",
         )
 
+    # Warm-up request (X-Warmup header): build the guided-generation index for
+    # this request's tools in a worker thread and return without inference.
+    if request.headers.get("x-warmup"):
+        warm = getattr(model, "warm_guided_generation", None)
+        try:
+            _, tools_schema = await run_in_threadpool(model.prepare_input, req)
+            if warm is not None and tools_schema:
+                await run_in_threadpool(warm, tools_schema)
+        except Exception as e:  # noqa: BLE001 - warm-up is best-effort
+            logger.warning(f"Warm-up failed for model {req.model}: {e}")
+        return JSONResponse(content={"status": "warmed"})
+
     try:
         llm_params = model.model_llm_params.with_overrides(
             overrides=req.llm_params,

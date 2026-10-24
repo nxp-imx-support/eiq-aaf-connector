@@ -9,6 +9,7 @@
 # not retain, install, activate or otherwise use the software.
 #
 
+import asyncio
 import copy
 import json
 import os
@@ -230,6 +231,20 @@ class Llm(ABC):
             )
         return None
 
+    def warm_guided_generation(self, tools_schema: str | None = None) -> None:
+        """Pre-build the guided-generation caches so a real request skips them.
+
+        Without tools_schema only the tokenizer vocabulary is built (setup
+        independent, done at model load). With tools_schema the index for that
+        tool set is built too (setup dependent, done on an X-Warmup request).
+        """
+        if not self.use_tools_gg or not isinstance(self.tool_parser, NativeToolParser):
+            return
+        if tools_schema:
+            self._create_tool_logits_processor(tools_schema)
+        else:
+            ToolsLogitsProcessor._get_or_create_vocabulary(self.tokenizer)
+
     def pre_parse_request(self, request: ChatRequest) -> ChatRequest:
         """
         Pre-process the chat request, handling tool parsing if available.
@@ -289,8 +304,12 @@ class Llm(ABC):
         """
         # Create custom logits processor if tools are involved
         logger.debug("generation_config: %s", generation_config)
+        # Built in a worker thread: the first build of the guided-generation
+        # vocabulary/index takes seconds and must not block the event loop
+        # (other requests, /metrics, warm-up calls).
         custom_processor = (
-            self._create_tool_logits_processor(tools_schema) if tools_schema else None
+            await asyncio.to_thread(self._create_tool_logits_processor, tools_schema)
+            if tools_schema else None
         )
 
         streamer = AsyncTextIteratorStreamer(
