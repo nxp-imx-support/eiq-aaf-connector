@@ -212,6 +212,26 @@ curl -H 'Content-Type: application/json' -d '{"model":"qwen2.5-image-3B","messag
 - Converting the tool schema to the State Machine used in Guided Generation is a computationally intensive process which may take a significant amount of time, depending on the number of tools and their complexity. After the schema is converted, it is cached for subsequent requests, which results in much reduced overhead.
 - To help decide if Guided Generation overhead is appropiate for a particular use case, the Connector provides a dedicated benchmark endpoint in POST /bench/guided_gen_perf. Its syntax is identical to the chat/completions endpoint, but it will only run the Guided Generation process without a model (by choosing random tokens), and will return timing information for schema conversion and per-token constraint generation across multiple runs. This endpoint does not use caching, so it will always measure the full overhead.
 
+**Warm-up (background preparation of the Guided Generation caches).** Guided Generation needs two in-memory caches, both lost when the Connector restarts:
+
+| Cache | Depends on | Typical build time (i.MX 95) | When it is built |
+|---|---|---|---|
+| Vocabulary (token id to token text map of the tokenizer) | Tokenizer only | ~6 s | Automatically, right after the model is loaded. Models sharing a tokenizer reuse it. |
+| Index (state machine for one `tools` schema) | The request's `tools` list | ~7-13 s per tool set | On the first request with that tool set, or earlier through an `X-Warmup` request (below). |
+
+A request to `POST /v1/chat/completions` carrying the header `X-Warmup: 1` builds the index for the `tools` in its body and returns `{"status": "warmed"}` without running inference. The body is the same as a normal request (the `messages` content is irrelevant):
+
+```bash
+curl http://localhost:8000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "X-Warmup: 1" \
+  -d '{"model": "qwen3-4b", "messages": [{"role": "user", "content": "warmup"}], "tools": [ ... ]}'
+```
+
+The eIQ AAF orchestrator sends this request automatically, in the background, when an agent starts, so its first real request finds the index already cached. Index building runs in a worker thread, so it does not block other requests or the `/metrics/` endpoint while it is in progress.
+
+> **Note:** An older Connector without warm-up support ignores the `X-Warmup` header and treats the call as a normal inference request.
+
 #### V. Inference Metrics and History
 The Connector records a performance snapshot for every completed inference (streaming and non-streaming) and exposes it per model:
 
@@ -252,6 +272,7 @@ Response shape (`last` is the most recent inference, `history` holds the previou
 
 Notes:
 - `ttft + generation_time` is the time spent on the NPU; `prep_time` is what happens before it. The small remainder of `total_time` covers final token handling and metrics recording.
+- A large `prep_time` (seconds) on the first request with a given tool set means the Guided Generation index was built during that request; once the index is cached (or warmed up, see Guided Generation Notes) `prep_time` drops to tens of milliseconds.
 - The endpoint only reports what has already been recorded; it does not trigger a new measurement.
 - History is kept in memory per model and is lost when the Connector restarts.
 
