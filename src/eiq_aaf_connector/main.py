@@ -217,19 +217,31 @@ async def chat_completions(req: ChatRequest, request: Request):
 
     try:
         if req.stream:
-            # If streaming is requested, return a streaming response.
-            # Note: streaming requests are not serialized through the endpoint
-            # lock here; only non-streaming inference is queued one-by-one.
-            logger.debug(
-                f"[INFERENCE QUEUE] Streaming request for endpoint {endpoint_id} (model {req.model})"
-            )
+            # Serialize streaming inference per ARA endpoint too: the lock is
+            # held for the whole stream, so concurrent requests on one NPU do
+            # not interleave and do not overwrite each other's timing counters.
+            # Time spent waiting for the lock is reported as prep_time.
+            async def locked_stream():
+                logger.debug(
+                    f"[INFERENCE QUEUE] Waiting for endpoint {endpoint_id} lock (streaming {req.model})"
+                )
+                async with endpoint_lock:
+                    logger.debug(
+                        f"[INFERENCE QUEUE] Endpoint {endpoint_id} lock acquired - streaming {req.model}"
+                    )
+                    async for chunk in model.get_response_stream(
+                        request=req,
+                        llm_params=llm_params,
+                        request_id=request_id,
+                        received_at=start_time,
+                    ):
+                        yield chunk
+                logger.debug(
+                    f"[INFERENCE QUEUE] Endpoint {endpoint_id} lock released after streaming {req.model}"
+                )
+
             return StreamingResponse(
-                content=model.get_response_stream(
-                    request=req,
-                    llm_params=llm_params,
-                    request_id=request_id,
-                    received_at=start_time,
-                ),
+                content=locked_stream(),
                 media_type="text/event-stream",
             )
         else:
