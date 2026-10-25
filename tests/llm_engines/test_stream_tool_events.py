@@ -178,11 +178,14 @@ class _FakeLlm(Llm):
     def prepare_input(self, request):
         return ({}, None)
 
-    async def response_generator(self, inputs, generation_config, tools_schema=None):
+    async def response_generator(self, inputs, generation_config, tools_schema=None, timing=None):
         for token in self._tokens:
             yield token
 
     def _ara_generation_config_with_overrides(self, llm_params):
+        return None
+
+    def get_performance(self, *args, **kwargs):
         return None
 
 

@@ -19,7 +19,7 @@ from fastapi import BackgroundTasks
 # Add src to path for imports
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
-from src.eiq_aaf_connector.model_manager.ModelManager import MMOpStatus, ModelManager
+from src.eiq_aaf_connector.model_manager.ModelManager import MMOpStatus, ModelManager, _load_and_warm
 from src.eiq_aaf_connector.models.models import LlmConfig, LLMParams, ServerConfig
 
 
@@ -118,7 +118,7 @@ class TestModelManagerLoadModel:
         assert params["model_type"] == "text"
         assert "server_config" in params
 
-        mock_background_tasks.add_task.assert_called_once_with(mock_llm.load_model)
+        mock_background_tasks.add_task.assert_called_once_with(_load_and_warm, mock_llm)
         mock_llm.load_model.assert_not_called()
         assert self.model_manager.models["test_model"] == mock_llm
         assert result == MMOpStatus.IN_PROGRESS
