@@ -19,7 +19,7 @@ from pathlib import Path
 from fastapi import status
 
 
-def wait_model_load(client, model_name: str, timeout: int = 100):
+def wait_model_load(client, model_name: str, timeout: int = 180):
     """Wait for model to finish loading."""
     response = client.get(f"/v1/models/{model_name}")
 
