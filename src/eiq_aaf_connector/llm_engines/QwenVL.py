@@ -16,6 +16,9 @@ import tempfile
 import platform
 import requests
 from typing import override, cast
+import time
+import re
+from urllib.parse import urlparse
 
 from fastapi import HTTPException, status
 from optimum.ara import (
@@ -45,6 +48,14 @@ logger = get_logger(__name__)
 
 
 class QwenVL(Llm):
+    # Constants for media download and processing
+    # 100 MB for single file
+    MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
+    # timeout for establishing the connection or reading data (seconds)
+    CONNECT_TIMEOUT = 30
+    # Timeout for whole download operation (seconds)
+    TOTAL_TIMEOUT = 300            
+
     @override
     def set_tool_parser(self, tool_calling: str):
         parser = super().set_tool_parser(tool_calling)
@@ -200,30 +211,101 @@ class QwenVL(Llm):
                 ) from e
         self.temp_files.clear()
 
+
     def download_http_url(self, url: str) -> str:
-        """Download a file from an HTTP/HTTPS URL and save to /tmp using the original filename"""
+        """Stream a media file from an HTTP/HTTPS URL into a unique temp file."""
+        # Only take the extension from the URL (GStreamer/PIL may rely on it);
+        # the filename itself is not used
+        ext = os.path.splitext(os.path.basename(urlparse(url).path))[1].lower()
+        suffix = ext if re.fullmatch(r"\.[a-z0-9]{1,10}", ext) else ""
+
+        tmp_path = None
         try:
-            filename = os.path.basename(url.split("?")[0])
-            file_path = os.path.join(tempfile.gettempdir(), filename)
-            logger.info(f"Downloading from URL: {url} -> {file_path}")
-            response = requests.get(url)
-            response.raise_for_status()
-            with open(file_path, "wb") as f:
-                f.write(response.content)
-            self.temp_files.append(file_path)
-            return file_path
+            with requests.get(url, stream=True, timeout=self.CONNECT_TIMEOUT) as resp:
+                resp.raise_for_status()
+
+                # Validate Content-Type before writing anything to disk
+                content_type = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                if not content_type.startswith(("image/", "video/")):
+                    raise HTTPException(
+                        status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                        detail=f"Unsupported content type '{content_type}' from URL: {url}",
+                    )
+
+                # Reject early if Content-Length already exceeds the limit
+                content_length = resp.headers.get("Content-Length")
+                if (content_length and content_length.isdigit()
+                        and int(content_length) > self.MAX_DOWNLOAD_BYTES):
+                    raise HTTPException(
+                        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                        detail=f"File too large (> {self.MAX_DOWNLOAD_BYTES} bytes): {url}",
+                    )
+
+                # Stream into a unique temp file,
+                # enforcing both the byte limit and the total time limit
+                deadline = time.monotonic() + self.TOTAL_TIMEOUT
+                deadline_passed = False
+                downloaded = 0
+                with tempfile.NamedTemporaryFile(prefix="dl_", suffix=suffix, delete=False) as f:
+                    tmp_path = f.name
+                    logger.info(f"Downloading from URL: {url} -> {tmp_path}")
+                    for chunk in resp.iter_content(chunk_size=64*1024):
+                        if deadline_passed:
+                            raise HTTPException(
+                                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                                detail=f"Download exceeded {self.TOTAL_TIMEOUT}s: {url}",
+                            )
+                        if not chunk:
+                            continue
+                        downloaded += len(chunk)
+                        if downloaded > self.MAX_DOWNLOAD_BYTES:
+                            raise HTTPException(
+                                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                                detail=f"File too large (> {self.MAX_DOWNLOAD_BYTES} bytes): {url}",
+                            )
+                        f.write(chunk)
+
+                        # Only mark the deadline here;
+                        # if this was the last chunk, the loop ends normally
+                        if time.monotonic() > deadline:
+                            deadline_passed = True
+
+            self.temp_files.append(tmp_path)
+            return tmp_path
+        except HTTPException:
+            self._safe_remove(tmp_path)
+            raise
+        except requests.Timeout as e:
+            self._safe_remove(tmp_path)
+            logger.error(f"Timeout downloading {url}: {e}")
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail=f"Timeout downloading from URL: {url}",
+            ) from e
         except requests.RequestException as e:
+            self._safe_remove(tmp_path)
             logger.error(f"Failed to download from URL {url}: {e}")
             raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"Failed to download from URL: {url}",
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY
             ) from e
         except Exception as e:
+            self._safe_remove(tmp_path)
             logger.error(f"Saving {url} error: {e}")
             raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"Saving {url} error.",
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY
             ) from e
+
+
+    @staticmethod
+    def _safe_remove(path: str | None) -> None:
+        if path:
+            try:
+                os.remove(path)
+            except OSError:  # includes FileNotFoundError
+                pass
+
 
     def decode_data_uri(self, data_uri: str, media_type: str) -> str:
         """Decode data URI and save to temporary file"""
