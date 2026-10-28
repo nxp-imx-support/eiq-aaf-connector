@@ -217,8 +217,8 @@ StandardError=journal
 # serves /v1/models. Connector spends ~30s loading the model to the NPU
 # before binding; without this gate, "active" returns instantly while curl
 # still fails with "connection refused" for half a minute.
-ExecStartPost=/bin/sh -c 'for i in \$(seq 1 120); do curl -sf http://127.0.0.1:8000/v1/models >/dev/null && exit 0; sleep 1; done; exit 1'
-TimeoutStartSec=180
+ExecStartPost=/bin/sh -c 'until curl -sf --max-time 2 http://127.0.0.1:8000/v1/models >/dev/null; do sleep 1; done'
+TimeoutStartSec=1200
 
 [Install]
 WantedBy=multi-user.target
