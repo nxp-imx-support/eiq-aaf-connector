@@ -53,6 +53,7 @@ VIDEO_SHORT_PATH = ASSETS_DIR / "fire_bbq_cropped.mp4"  # max 8 second video
 VIDEO_CAT_PATH = ASSETS_DIR / "test_video_cat.mp4"  # Video of a cat
 VIDEO_DOG_PATH = ASSETS_DIR / "test_video_dog.mp4"  # Video of a dog
 IMAGE_PATH = ASSETS_DIR / "test_image.jpg"  # Simple test image
+ONE_TIME_IMAGE = ASSETS_DIR / "image.jpg" # use once to avoid caching
 
 ###################################################################################################
 ###################################### FIXTURES ###################################################
@@ -572,6 +573,8 @@ def test_streaming_single_video(client, load_multimodal_model, slow_down_tests):
 
 def test_metrics(client, load_multimodal_model, slow_down_tests):
     """Test request with single message containing image, then retrieve metrics."""
+
+    # Use a new image to avoid caching which makes the vision inference time zero.
     response = client.post(
         "/v1/chat/completions/",
         json={
@@ -581,17 +584,60 @@ def test_metrics(client, load_multimodal_model, slow_down_tests):
                     "role": "user",
                     "content": [
                         {"type": "text", "text": "Describe this image."},
-                        {"type": "image_url", "image_url": {"url": str(IMAGE_PATH)}},
+                        {"type": "image_url", "image_url": {"url": str(ONE_TIME_IMAGE)}},
                     ],
                 }
             ],
         },
     )
+    assert response.status_code == status.HTTP_200_OK
 
+    response = client.get(
+        f"/metrics/?model_name={TEST_QWEN_VL_MULTIMODAL_MODEL_NAME}"
+    )
     assert response.status_code == status.HTTP_200_OK
-    response = client.get(f"/metrics/?model_name={TEST_QWEN_VL_MULTIMODAL_MODEL_NAME}")
-    assert response.status_code == status.HTTP_200_OK
-    assert response.json()
+
+    data = response.json()
+
+    # Verify that the top-level dictionary contains only the requested model name.
+    assert isinstance(data, dict)
+    assert set(data) == {TEST_QWEN_VL_MULTIMODAL_MODEL_NAME}
+
+    # Verify that the model metrics contain last and history.
+    metrics = data[TEST_QWEN_VL_MULTIMODAL_MODEL_NAME]
+    assert isinstance(metrics, dict)
+    assert {"last", "history"} <= metrics.keys()
+
+    # Verify that last contains all required fields.
+    last = metrics["last"]
+    assert isinstance(last, dict)
+
+    required_keys = {
+        "ttft",
+        "generation_time",
+        "tps",
+        "input_tokens",
+        "output_tokens",
+        "timestamp",
+        "request_id",
+        "total_time",
+        "prep_time",
+        "vision_inference_time",
+        "prefill_time",
+        "prefill_rate",
+        "temperature",
+    }
+    missing_keys = required_keys - last.keys()
+    assert not missing_keys, f"Missing keys in last: {sorted(missing_keys)}"
+
+    # No request ID was provided.
+    assert last["request_id"] is None
+
+    # Image inference should have a positive vision inference time.
+    assert last["vision_inference_time"] > 0
+
+    # Verify that history is a list; an empty list is allowed.
+    assert isinstance(metrics["history"], list)
 
 
 ###################################################################################################

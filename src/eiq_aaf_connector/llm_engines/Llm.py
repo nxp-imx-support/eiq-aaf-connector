@@ -711,10 +711,21 @@ class Llm(ABC):
 
         # Calculate token rate
         token_rate = 0
-        if self.model._token_generation_time > 0:
+        if self.model._token_generation_time > 0 and self.model._generated_tokens_count > 0:
             token_rate = (
                 self.model._generated_tokens_count - 1
             ) / self.model._token_generation_time
+
+        # Vision inference time and prefill time only exist on VL models;
+        # default to 0 for text-only models.
+        vision_inference_time = getattr(self.model, "_vision_inference_time", 0)
+        prefill_time = getattr(self.model, "_prefill_time", 0)
+
+        prefill_rate = 0.0
+        if prefill_time > 0:
+            prefill_rate = num_tokens / prefill_time
+
+        temperature = self.model.core.get_device_temperature()
 
         now = time.time()
         snapshot = MetricsResponse(
@@ -731,6 +742,10 @@ class Llm(ABC):
                 if received_at is not None and gen_start is not None
                 else None
             ),
+            vision_inference_time=vision_inference_time,
+            prefill_time=prefill_time,
+            prefill_rate=prefill_rate,
+            temperature=temperature,
         )
         self._metrics_history.append(snapshot)
         return snapshot

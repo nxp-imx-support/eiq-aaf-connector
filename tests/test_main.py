@@ -651,8 +651,12 @@ def test_completion_params_sampling_strategy_different_output(client, load_model
 
 
 def test_metrics(client, load_model):
+    from uuid import uuid4
+
+    request_id = str(uuid4())
     response = client.post(
         "/v1/chat/completions",
+        headers={"x-request-id": request_id},
         json={
             "model": TEST_MODEL_NAME,
             "messages": [{"role": "user", "content": "Who are you?"}],
@@ -661,7 +665,47 @@ def test_metrics(client, load_model):
     assert response.status_code == status.HTTP_200_OK
     response = client.get(f"/metrics/?model_name={TEST_MODEL_NAME}")
     assert response.status_code == status.HTTP_200_OK
-    assert response.json()
+
+    data = response.json()
+    # Verify that the top-level dictionary contains only the requested model name.
+    assert isinstance(data, dict)
+    assert set(data) == {TEST_MODEL_NAME}
+
+    # Verify that the model metrics are a dictionary containing last and history.
+    metrics = data[TEST_MODEL_NAME]
+    assert isinstance(metrics, dict)
+    assert {"last", "history"} <= metrics.keys()
+
+    # Verify that last is a dictionary containing all required fields.
+    last = metrics["last"]
+    assert isinstance(last, dict)
+
+    required_keys = {
+        "ttft",
+        "generation_time",
+        "tps",
+        "input_tokens",
+        "output_tokens",
+        "timestamp",
+        "request_id",
+        "total_time",
+        "prep_time",
+        "vision_inference_time",
+        "prefill_time",
+        "prefill_rate",
+        "temperature",
+    }
+    missing_keys = required_keys - last.keys()
+    assert not missing_keys, f"Missing keys in last: {sorted(missing_keys)}"
+
+    # A text-only request should have no vision inference time.
+    assert last["vision_inference_time"] == 0
+    assert last["request_id"] == request_id, (
+        f"Expected request_id {request_id!r}, "
+        f"got {last['request_id']!r}"
+    )
+    # Verify that history is a list; an empty list is allowed.
+    assert isinstance(metrics["history"], list)
 
 
 # Test cancelation during inference

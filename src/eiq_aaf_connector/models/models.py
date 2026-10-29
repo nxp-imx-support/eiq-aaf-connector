@@ -349,6 +349,11 @@ class MetricsResponse(BaseModel):
     # setup). None when the request start time is unknown.
     total_time: float | None = None
     prep_time: float | None = None
+    vision_inference_time: float = 0.0
+    prefill_time: float = 0.0
+    prefill_rate: float = 0.0
+    temperature: float = 0.0
+
 
 class MetricsHistoryResponse(BaseModel):
     """Response for the /metrics endpoint: last inference plus rolling history.
