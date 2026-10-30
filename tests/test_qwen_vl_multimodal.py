@@ -9,7 +9,7 @@
 # not retain, install, activate or otherwise use the software.
 #
 
-"""Tests for the qwen_vl_multimodal model type.
+"""Shared multimodal tests for Qwen2.5-VL and Qwen3-VL.
 
 A multimodal model accepts both image and video input (one per request), and
 is the only QwenVL type that also accepts text-only prompts. Mixed
@@ -38,7 +38,39 @@ from .common.qwen_vl_helpers import (
 from .common.test_setup import (
     TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
     TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE,
+    TEST_QWEN3_VL_MULTIMODAL_MODEL_NAME,
+    TEST_QWEN3_VL_MULTIMODAL_MODEL_TYPE,
 )
+
+
+@pytest.fixture(
+    scope="module",
+    params=[
+        pytest.param(
+            (TEST_QWEN_VL_MULTIMODAL_MODEL_NAME, TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE),
+            id="qwen2.5",
+        ),
+        pytest.param(
+            (TEST_QWEN3_VL_MULTIMODAL_MODEL_NAME, TEST_QWEN3_VL_MULTIMODAL_MODEL_TYPE),
+            id="qwen3",
+        ),
+    ],
+)
+def model_config(request):
+    """Run the shared tests for each multimodal model configuration."""
+    return request.param
+
+
+@pytest.fixture(scope="module")
+def model_name(model_config):
+    """Return the current model name."""
+    return model_config[0]
+
+
+@pytest.fixture(scope="module")
+def model_type(model_config):
+    """Return the current model type."""
+    return model_config[1]
 
 
 @pytest.fixture(scope="module")
@@ -79,26 +111,26 @@ def check_assets():
 
 
 @pytest.fixture(scope="module")
-def load_multimodal_model(client, check_assets):
-    """Load the qwen_vl_multimodal model once for all tests in the module."""
+def load_multimodal_model(client, check_assets, model_name, model_type):
+    """Load the current model for tests using this fixture."""
 
     # Load the multimodal model
     response = client.post(
         "/v1/models",
         json=LlmConfig(
-            name=TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
-            type=TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE,
+            name=model_name,
+            type=model_type,
             tool_calling="none",
         ).model_dump(),
     )
 
     assert response.status_code in [status.HTTP_202_ACCEPTED, status.HTTP_201_CREATED]
-    wait_model_load(client, TEST_QWEN_VL_MULTIMODAL_MODEL_NAME)
-
-    yield
-
-    # Cleanup: unload model after all tests
-    unload_model(client, TEST_QWEN_VL_MULTIMODAL_MODEL_NAME)
+    try:
+        wait_model_load(client, model_name)
+        yield
+    finally:
+        # Unload the current model before switching configurations.
+        unload_model(client, model_name)
 
 
 @pytest.fixture
@@ -113,34 +145,34 @@ def slow_down_tests():
 ###################################################################################################
 
 
-def test_multimodal_model_loading(client, check_assets):
+def test_multimodal_model_loading(client, check_assets, model_name, model_type):
     """Test that the multimodal model can be loaded successfully."""
-    unload_model(client, TEST_QWEN_VL_MULTIMODAL_MODEL_NAME)
+    unload_model(client, model_name)
 
     response = client.post(
         "/v1/models",
         json=LlmConfig(
-            name=TEST_QWEN_VL_MULTIMODAL_MODEL_NAME, type=TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE
+            name=model_name, type=model_type
         ).model_dump(),
     )
 
     assert response.status_code == status.HTTP_202_ACCEPTED
     assert response.json()["detail"] == "Loading in progress."
 
-    wait_model_load(client, TEST_QWEN_VL_MULTIMODAL_MODEL_NAME)
+    wait_model_load(client, model_name)
 
     # Verify model is ready
-    response = client.get(f"/v1/models/{TEST_QWEN_VL_MULTIMODAL_MODEL_NAME}")
+    response = client.get(f"/v1/models/{model_name}")
     assert response.status_code == status.HTTP_200_OK
     assert response.json()["data"]["ready"] == True
 
 
-def test_multimodal_model_info(client, load_multimodal_model):
+def test_multimodal_model_info(client, load_multimodal_model, model_name):
     """Test retrieving model information."""
-    response = client.get(f"/v1/models/{TEST_QWEN_VL_MULTIMODAL_MODEL_NAME}")
+    response = client.get(f"/v1/models/{model_name}")
 
     assert response.status_code == status.HTTP_200_OK
-    assert response.json()["data"]["id"] == TEST_QWEN_VL_MULTIMODAL_MODEL_NAME
+    assert response.json()["data"]["id"] == model_name
     assert response.json()["data"]["ready"] == True
 
 
@@ -149,12 +181,12 @@ def test_multimodal_model_info(client, load_multimodal_model):
 ###################################################################################################
 
 
-def test_single_message_image_file_path(client, load_multimodal_model, slow_down_tests):
+def test_single_message_image_file_path(client, load_multimodal_model, slow_down_tests, model_name):
     """Test request with single message containing image as file path."""
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -174,14 +206,14 @@ def test_single_message_image_file_path(client, load_multimodal_model, slow_down
     print(f"Image description (file path): {content}")
 
 
-def test_single_message_image_data_uri(client, load_multimodal_model, slow_down_tests):
+def test_single_message_image_data_uri(client, load_multimodal_model, slow_down_tests, model_name):
     """Test request with single message containing image as data URI."""
     image_data_uri = image_to_data_uri(IMAGE_PATH)
 
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -201,12 +233,12 @@ def test_single_message_image_data_uri(client, load_multimodal_model, slow_down_
     print(f"Image description (data URI): {content}")
 
 
-def test_single_message_video_file_path(client, load_multimodal_model, slow_down_tests):
+def test_single_message_video_file_path(client, load_multimodal_model, slow_down_tests, model_name):
     """Test request with single message containing video as file path."""
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -229,14 +261,14 @@ def test_single_message_video_file_path(client, load_multimodal_model, slow_down
     print(f"Video description (file path): {content}")
 
 
-def test_single_message_video_data_uri(client, load_multimodal_model, slow_down_tests):
+def test_single_message_video_data_uri(client, load_multimodal_model, slow_down_tests, model_name):
     """Test request with single message containing video as data URI."""
     video_data_uri = video_to_data_uri(VIDEO_SHORT_PATH)
 
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -256,12 +288,12 @@ def test_single_message_video_data_uri(client, load_multimodal_model, slow_down_
     print(f"Video description (data URI): {content}")
 
 
-def test_single_message_long_video(client, load_multimodal_model, slow_down_tests):
+def test_single_message_long_video(client, load_multimodal_model, slow_down_tests, model_name):
     """Test that long videos are preprocessed correctly (should be converted to 8s, 2 FPS, 336x336)."""
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -293,7 +325,7 @@ def test_single_message_long_video(client, load_multimodal_model, slow_down_test
 # single media type per request. Message verified against a live connector.
 
 
-def test_mixed_image_and_video_is_rejected(client, load_multimodal_model, slow_down_tests):
+def test_mixed_image_and_video_is_rejected(client, load_multimodal_model, slow_down_tests, model_name):
     """Test that a request with both image and video is rejected.
 
     The runtime encodes a single media type per request; passing both would
@@ -302,7 +334,7 @@ def test_mixed_image_and_video_is_rejected(client, load_multimodal_model, slow_d
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -331,12 +363,12 @@ def test_mixed_image_and_video_is_rejected(client, load_multimodal_model, slow_d
 ###################################################################################################
 
 
-def test_multi_message_conversation_image_in_last(client, load_multimodal_model, slow_down_tests):
+def test_multi_message_conversation_image_in_last(client, load_multimodal_model, slow_down_tests, model_name):
     """Test multi-message conversation with image in the last message."""
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "system",
@@ -365,12 +397,12 @@ def test_multi_message_conversation_image_in_last(client, load_multimodal_model,
     print(f"Multi-message image response: {content}")
 
 
-def test_multi_message_conversation_video_in_last(client, load_multimodal_model, slow_down_tests):
+def test_multi_message_conversation_video_in_last(client, load_multimodal_model, slow_down_tests, model_name):
     """Test multi-message conversation with video in the last message."""
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "system",
@@ -402,12 +434,12 @@ def test_multi_message_conversation_video_in_last(client, load_multimodal_model,
     print(f"Multi-message video response: {content}")
 
 
-def test_multi_message_video_in_previous_message(client, load_multimodal_model, slow_down_tests):
+def test_multi_message_video_in_previous_message(client, load_multimodal_model, slow_down_tests, model_name):
     """Test conversation where video was sent in a previous message."""
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -437,7 +469,7 @@ def test_multi_message_video_in_previous_message(client, load_multimodal_model, 
 ###################################################################################################
 
 
-def test_completion_params_greedy_consistent_output(client, load_multimodal_model):
+def test_completion_params_greedy_consistent_output(client, load_multimodal_model, model_name):
     messages = [
         {
             "role": "user",
@@ -451,7 +483,7 @@ def test_completion_params_greedy_consistent_output(client, load_multimodal_mode
     response1 = client.post(
         "/v1/chat/completions",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": messages,
             "temperature": 0.0,
             "top_k": 0,
@@ -463,7 +495,7 @@ def test_completion_params_greedy_consistent_output(client, load_multimodal_mode
     response2 = client.post(
         "/v1/chat/completions",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": messages,
             "temperature": 0.1,
             "top_k": 1,
@@ -478,7 +510,7 @@ def test_completion_params_greedy_consistent_output(client, load_multimodal_mode
     assert output1 == output2
 
 
-def test_completion_params_greedy_strategy_consistent_output(client, load_multimodal_model):
+def test_completion_params_greedy_strategy_consistent_output(client, load_multimodal_model, model_name):
     messages = [
         {
             "role": "user",
@@ -492,7 +524,7 @@ def test_completion_params_greedy_strategy_consistent_output(client, load_multim
     response1 = client.post(
         "/v1/chat/completions",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": messages,
             "post_processing_strategy": "greedy",
         },
@@ -502,7 +534,7 @@ def test_completion_params_greedy_strategy_consistent_output(client, load_multim
     response2 = client.post(
         "/v1/chat/completions",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": messages,
             "post_processing_strategy": "greedy",
         },
@@ -520,12 +552,12 @@ def test_completion_params_greedy_strategy_consistent_output(client, load_multim
 ###################################################################################################
 
 
-def test_streaming_single_video(client, load_multimodal_model, slow_down_tests):
+def test_streaming_single_video(client, load_multimodal_model, slow_down_tests, model_name):
     """Test streaming response with video input."""
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -553,7 +585,7 @@ def test_streaming_single_video(client, load_multimodal_model, slow_down_tests):
     # Verify chunk structure
     first_chunk = chunks[0]
     assert first_chunk["object"] == "chat.completion.chunk"
-    assert first_chunk["model"] == TEST_QWEN_VL_MULTIMODAL_MODEL_NAME
+    assert first_chunk["model"] == model_name
     assert "role" in first_chunk["choices"][0]["delta"]
 
     # Verify final chunk
@@ -571,14 +603,14 @@ def test_streaming_single_video(client, load_multimodal_model, slow_down_tests):
 ###################################################################################################
 
 
-def test_metrics(client, load_multimodal_model, slow_down_tests):
+def test_metrics(client, load_multimodal_model, slow_down_tests, model_name):
     """Test request with single message containing image, then retrieve metrics."""
 
     # Use a new image to avoid caching which makes the vision inference time zero.
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -593,7 +625,7 @@ def test_metrics(client, load_multimodal_model, slow_down_tests):
     assert response.status_code == status.HTTP_200_OK
 
     response = client.get(
-        f"/metrics/?model_name={TEST_QWEN_VL_MULTIMODAL_MODEL_NAME}"
+        f"/metrics/?model_name={model_name}"
     )
     assert response.status_code == status.HTTP_200_OK
 
@@ -601,10 +633,10 @@ def test_metrics(client, load_multimodal_model, slow_down_tests):
 
     # Verify that the top-level dictionary contains only the requested model name.
     assert isinstance(data, dict)
-    assert set(data) == {TEST_QWEN_VL_MULTIMODAL_MODEL_NAME}
+    assert set(data) == {model_name}
 
     # Verify that the model metrics contain last and history.
-    metrics = data[TEST_QWEN_VL_MULTIMODAL_MODEL_NAME]
+    metrics = data[model_name]
     assert isinstance(metrics, dict)
     assert {"last", "history"} <= metrics.keys()
 
@@ -645,12 +677,12 @@ def test_metrics(client, load_multimodal_model, slow_down_tests):
 ###################################################################################################
 
 
-def test_request_without_media(client, load_multimodal_model, slow_down_tests):
+def test_request_without_media(client, load_multimodal_model, slow_down_tests, model_name):
     """Test that a text-only request is accepted for the multimodal type."""
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [{"role": "user", "content": "Hello, how are you?"}],
         },
     )
@@ -662,12 +694,12 @@ def test_request_without_media(client, load_multimodal_model, slow_down_tests):
     print(f"Text-only response: {content}")
 
 
-def test_request_with_text_only_content_parts(client, load_multimodal_model, slow_down_tests):
+def test_request_with_text_only_content_parts(client, load_multimodal_model, slow_down_tests, model_name):
     """Test request with text content parts but no media."""
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -687,12 +719,12 @@ def test_request_with_text_only_content_parts(client, load_multimodal_model, slo
     print(f"Text-only content parts response: {content}")
 
 
-def test_request_with_invalid_image_path(client, load_multimodal_model, slow_down_tests):
+def test_request_with_invalid_image_path(client, load_multimodal_model, slow_down_tests, model_name):
     """Test request with non-existent image file."""
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -708,12 +740,12 @@ def test_request_with_invalid_image_path(client, load_multimodal_model, slow_dow
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_request_with_invalid_video_path(client, load_multimodal_model, slow_down_tests):
+def test_request_with_invalid_video_path(client, load_multimodal_model, slow_down_tests, model_name):
     """Test request with non-existent video file."""
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -732,12 +764,12 @@ def test_request_with_invalid_video_path(client, load_multimodal_model, slow_dow
     assert response.status_code == status.HTTP_404_NOT_FOUND
 
 
-def test_request_with_invalid_data_uri(client, load_multimodal_model, slow_down_tests):
+def test_request_with_invalid_data_uri(client, load_multimodal_model, slow_down_tests, model_name):
     """Test request with malformed data URI."""
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -758,7 +790,7 @@ def test_request_with_invalid_data_uri(client, load_multimodal_model, slow_down_
 ###################################################################################################
 
 
-def test_semantic_cache_not_supported_for_vlm(client, load_multimodal_model, slow_down_tests):
+def test_semantic_cache_not_supported_for_vlm(client, load_multimodal_model, slow_down_tests, model_name):
     """Test that multimodal VLM requests do not use the semantic cache even when enabled."""
     # Enable semantic cache
     enable_response = client.post(
@@ -783,7 +815,7 @@ def test_semantic_cache_not_supported_for_vlm(client, load_multimodal_model, slo
 
     response1 = client.post(
         "/v1/chat/completions/",
-        json={"model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME, "messages": messages},
+        json={"model": model_name, "messages": messages},
     )
     assert response1.status_code == status.HTTP_200_OK
     assert "-cached" not in response1.json()["id"]
@@ -795,7 +827,7 @@ def test_semantic_cache_not_supported_for_vlm(client, load_multimodal_model, slo
     # Make second identical request
     response2 = client.post(
         "/v1/chat/completions/",
-        json={"model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME, "messages": messages},
+        json={"model": model_name, "messages": messages},
     )
     assert response2.status_code == status.HTTP_200_OK
     assert "-cached" not in response2.json()["id"]
@@ -820,25 +852,29 @@ def test_semantic_cache_not_supported_for_vlm(client, load_multimodal_model, slo
 
 # Should test below test cases after regular test for multimodal model.
 
-def _load_model_with_max_prompt_size(client, max_prompt_size):
+def _load_model_with_max_prompt_size(client, max_prompt_size, model_name, model_type):
     """Reload the multimodal model with a specific max_prompt_size."""
-    unload_model(client, TEST_QWEN_VL_MULTIMODAL_MODEL_NAME)
+    unload_model(client, model_name)
     response = client.post(
         "/v1/models",
         json=LlmConfig(
-            name=TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
-            type=TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE,
+            name=model_name,
+            type=model_type,
             max_prompt_size=max_prompt_size,
         ).model_dump(),
     )
     assert response.status_code in [status.HTTP_202_ACCEPTED, status.HTTP_201_CREATED]
-    wait_model_load(client, TEST_QWEN_VL_MULTIMODAL_MODEL_NAME)
+    wait_model_load(client, model_name)
 
 
-def test_max_prompt_size_default_trims_long_history(client, load_multimodal_model, slow_down_tests):
+def test_max_prompt_size_default_trims_long_history(client, load_multimodal_model, slow_down_tests, model_name):
     """Default max_prompt_size (2047): a multi-message conversation whose
     prompt exceeds the budget is trimmed (oldest messages dropped) instead of
     rejected, and still answers about the media."""
+
+    if model_type != TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE:
+        pytest.skip("This test only applies to Qwen2.5-VL.")
+
     long_paragraph = (
         "This filler paragraph exists purely to push the conversation over the "
         "prompt budget so the history trimming path is exercised. "
@@ -866,7 +902,7 @@ def test_max_prompt_size_default_trims_long_history(client, load_multimodal_mode
 
     response = client.post(
         "/v1/chat/completions/",
-        json={"model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME, "messages": messages},
+        json={"model": model_name, "messages": messages},
     )
 
     assert response.status_code == status.HTTP_200_OK
@@ -876,16 +912,20 @@ def test_max_prompt_size_default_trims_long_history(client, load_multimodal_mode
     print(f"Trimmed-history response: {content}")
 
 
-def test_max_prompt_size_1000_media_alone_exceeds(client, check_assets, slow_down_tests):
+def test_max_prompt_size_1000_media_alone_exceeds(client, check_assets, slow_down_tests, model_name, model_type):
+    if model_type != TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE:
+        pytest.skip("This test only applies to Qwen2.5-VL.")
+
     """max_prompt_size=1000: the video alone (16 frames = 1152 tokens) exceeds
     the budget before any text is considered - rejected by the media size
     check, since trimming text cannot help."""
-    _load_model_with_max_prompt_size(client, 1000)
+
+    _load_model_with_max_prompt_size(client, 1000, model_name, model_type)
 
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",
@@ -902,11 +942,14 @@ def test_max_prompt_size_1000_media_alone_exceeds(client, check_assets, slow_dow
     assert "Media input size" in response.json()["detail"]
 
 
-def test_max_prompt_size_1300_text_overflows_after_media(client, check_assets, slow_down_tests):
+def test_max_prompt_size_1300_text_overflows_after_media(client, check_assets, slow_down_tests, model_name, model_type):
+    if model_type != TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE:
+        pytest.skip("This test only applies to Qwen2.5-VL.")
+
     """max_prompt_size=1300: the video (1152 tokens) passes the media check,
     leaving a ~149-token text budget. A >200-token prompt exhausts the trim
     loop and is rejected with the exact token count."""
-    _load_model_with_max_prompt_size(client, 1300)
+    _load_model_with_max_prompt_size(client, 1300, model_name, model_type)
 
     long_text = (
         "The warehouse safety inspection covered forklift operations, pallet stacking heights, "
@@ -917,7 +960,7 @@ def test_max_prompt_size_1300_text_overflows_after_media(client, check_assets, s
     response = client.post(
         "/v1/chat/completions/",
         json={
-            "model": TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
+            "model": model_name,
             "messages": [
                 {
                     "role": "user",

@@ -73,7 +73,7 @@ class Qwen3VL(QwenVL):
             # Qwen3-VL uses the stock transformers Qwen3VLProcessor, shipped in the
             # tokenizer directory of the model. The Qwen2.5 QwenVLProcessor is not
             # compatible (different patch size and no deepstack handling).
-            self.processor = AutoProcessor.from_pretrained(f"{self.model_path}/tokenizer")
+            self.processor = AutoProcessor.from_pretrained(f"{self.model_path}")
             self.ImageProcessor = self.processor
             self.VisionProcessor = None
 
