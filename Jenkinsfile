@@ -98,6 +98,7 @@ pipeline {
                 script {
                     def testExitCode = 0
                     def envVars = buildEnvVars()
+                    def embeddingCache = "/${TARGET_USER}/.cache/huggingface/hub/models--sentence-transformers--all-MiniLM-L6-v2/snapshots"
 
                     try {
                         sh "mkdir -p logs/"
@@ -105,6 +106,13 @@ pipeline {
                         remoteExec("""
                             set -eo pipefail
                             cd ${APP_DIR}
+                            if [ -d '${embeddingCache}' ] && find -L '${embeddingCache}' -type f -name config.json -print -quit | grep -q .; then
+                                echo 'Found cached all-MiniLM-L6-v2 snapshot; enabling Hugging Face offline mode'
+                                export HF_HUB_OFFLINE=1
+                                export TRANSFORMERS_OFFLINE=1
+                            else
+                                echo 'No cached all-MiniLM-L6-v2 snapshot found; keeping existing network settings'
+                            fi
                             ${envVars}uv run tox -e built --recreate --result-json test-results/tox-result.json 2>&1 | tee tox-output.log
                         """)
                     } catch (Exception e) {
