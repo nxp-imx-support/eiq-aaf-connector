@@ -11,14 +11,24 @@ from ..config.LoggerConfig import get_logger
 logger = get_logger(__name__)
 
 
-def opencv_fallback(input_path: str, preprocessed_video_path: str) -> str:
+def opencv_fallback(
+        input_path: str,
+        preprocessed_video_path: str,
+        resized_dim: int,
+        video_frame_count: int = 16,
+        fps: float = 2.0,
+) -> str:
     """
     Use OpenCV fallback for video preprocessing.
-    Extracts 16 evenly spaced frames and creates a 2 FPS, 336x336 video.
+    Extracts video_frame_count evenly spaced frames and creates a video at fps
+    with dimensions resized_dim x resized_dim.
     
     Args:
         input_path: Path to input video file
         preprocessed_video_path: Path where preprocessed video will be saved
+        resized_dim: Width and height of each output frame in pixels
+        video_frame_count: Number of evenly spaced frames to extract (default: 16)
+        fps: Output video frame rate, not the sampling rate (default: 2.0)
         
     Returns:
         str: Path to the preprocessed video
@@ -32,18 +42,18 @@ def opencv_fallback(input_path: str, preprocessed_video_path: str) -> str:
         if not cap.isOpened():
             raise ValueError("Cannot open video file")
 
-        # Get 16 frames evenly spaced
+        # Get video_frame_count frames evenly spaced
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         if total_frames == 0:
             raise ValueError("Video has no frames")
 
-        frame_indices = [int(i * total_frames / 16) for i in range(16)]
+        frame_indices = [int(i * total_frames / video_frame_count) for i in range(video_frame_count)]
         frames = []
         for idx in frame_indices:
             cap.set(cv2.CAP_PROP_POS_FRAMES, idx)
             ret, frame = cap.read()
             if ret:
-                frame = cv2.resize(frame, (336, 336))
+                frame = cv2.resize(frame, (resized_dim, resized_dim))
                 frames.append(frame)
         cap.release()
 
@@ -52,7 +62,7 @@ def opencv_fallback(input_path: str, preprocessed_video_path: str) -> str:
 
         # Write new video
         fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-        out = cv2.VideoWriter(preprocessed_video_path, fourcc, 2.0, (336, 336))
+        out = cv2.VideoWriter(preprocessed_video_path, fourcc, fps, (resized_dim, resized_dim))
         for frame in frames:
             out.write(frame)
         out.release()

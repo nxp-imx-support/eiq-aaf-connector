@@ -21,17 +21,10 @@ import re
 from urllib.parse import urlparse
 
 from fastapi import HTTPException, status
-from optimum.ara import (
-    AraGenerationConfig,
-    AraQwen2_5_ImageForConditionalGeneration,
-    AraQwen2_5_VLForConditionalGeneration,
-    QwenVLProcessor,
-    AraQwen2_5MultiModalConfig,
-    AraQwen2_5_MultiModalForConditionalGeneration
-)
+from optimum.ara import AraGenerationConfig
 from PIL import Image
 from qwen_vl_utils import process_vision_info
-from transformers import AutoProcessor
+from transformers import AutoModelForImageTextToText, AutoProcessor
 
 from ..config.LoggerConfig import get_logger
 from ..models.function_schema_models import FunctionSchemaCollection
@@ -46,15 +39,34 @@ from ..model_utils.video_processing import execute_gst_pipeline
 
 logger = get_logger(__name__)
 
+# Mime subtypes whose file extension needs normalizing (for example
+# "image/svg+xml" would otherwise produce a ".svg+xml" suffix).
+_MIME_EXTENSION_OVERRIDES = {
+    "svg+xml": "svg",
+    "jpeg": "jpg",
+    "quicktime": "mov",
+    "x-matroska": "mkv",
+    "x-msvideo": "avi",
+}
 
 class QwenVL(Llm):
-    # Constants for media download and processing
-    # 100 MB for single file
-    MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
-    # timeout for establishing the connection or reading data (seconds)
-    CONNECT_TIMEOUT = 30
-    # Timeout for whole download operation (seconds)
-    TOTAL_TIMEOUT = 300            
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        if not hasattr(self, "temp_files"):
+            self.temp_files = []
+
+        # Hardcoded parameters for video preprocessing.
+        self.resized_dim: int = 336
+        self.video_fps: int = 2
+        self.video_frame_count: int = 16
+
+        # Use a fixed path so the GStreamer output is not removed after inference
+        self.video_output_path: str = f"/tmp/{self._name}_gst_preprocessed.mp4"
+        self.video_type: str = "qwen_vl_video"
+        self.image_type: str = "qwen_vl_image"
+        self.multimodal_type: str = "qwen_vl_multimodal"
+        self.image_patch_size: int = 14
+        self.use_video_metadata = False
 
     @override
     def set_tool_parser(self, tool_calling: str):
@@ -68,29 +80,18 @@ class QwenVL(Llm):
 
     @override
     def load_model(self) -> None:
-        """Load the HuggingFace model and set up generation config."""
+        """
+        Load the HuggingFace model and set up generation config.
+        AutoModelForImageTextToText will choose proper model class based on the configuration.
+        """
         try:
-            # Load the multimodal model config explicitly and pass it to
-            # from_pretrained. If config= is omitted, HF auto-resolves the
-            # config to AraQwen2_5VLConfig, which does not define
-            # sys_pad_token_id and breaks the multimodal generate path.
-            if self.model_type in ("qwen_vl_video", "qwen_vl_image", "qwen_vl_multimodal"):
-                model_config = AraQwen2_5MultiModalConfig.from_pretrained(
-                    f"{self.model_path}/config.json"
-                )
-                self.model = AraQwen2_5_MultiModalForConditionalGeneration.from_pretrained(
-                    self.model_path,
-                    config=model_config,
-                    device_map=self.ara_endpoint,
-                )
+            # optimum.ara registers the model classes selected by config.json's model_type.
+            self.model = AutoModelForImageTextToText.from_pretrained(
+                self.model_path,
+                device_map=self.ara_endpoint,
+            )
 
-            if self.model_path:
-                self.processor = QwenVLProcessor(model_id=self.model_path)
-            else:
-                logger.warning("No model_path provided, defaulting to whichever vision model the class inits itself with")
-                self.processor = QwenVLProcessor()
-
-            self.ImageProcessor = AutoProcessor.from_pretrained(self.model_path)
+            self.processor = AutoProcessor.from_pretrained(self.model_path)
             self.VisionProcessor = process_vision_info
 
             # Generation (sampling) config is distinct from the model config.
@@ -105,17 +106,8 @@ class QwenVL(Llm):
             ) from e
 
     def preprocess_video(self, input_path: str) -> str:
-        """Convert any video to 8 seconds, 2 FPS, 336x336 using GStreamer VPU"""
-
-        # Use a fixed path so the GStreamer output is not removed after inference
-        preprocessed_video_path = "/tmp/gst_preprocessed.mp4"
+        """Convert any video to specified FPS and shape using GStreamer VPU"""
         platform_name = platform.node()
-
-        pipeline = [
-            'gst-launch-1.0', '-e',
-            'filesrc', f'location={input_path}', '!',
-            'parsebin', '!',
-        ]
 
         # Platform-specific decoder and encoder
         decoder = None
@@ -139,7 +131,10 @@ class QwenVL(Llm):
             encoder_params = ['bitrate=2000000', 'gop-size=1']
         else:
             # Use OpenCV fallback
-            return opencv_fallback(input_path, preprocessed_video_path)
+            return opencv_fallback(
+                input_path, self.video_output_path, self.resized_dim, self.video_frame_count,
+                fps=self.video_fps,
+            )
 
 
         # Build GStreamer pipeline.
@@ -156,32 +151,35 @@ class QwenVL(Llm):
             'parsebin', '!',
             decoder, '!',
             'imxvideoconvert_g2d', '!',
-            'video/x-raw,width=336,height=336', '!',
+            f'video/x-raw,width={self.resized_dim},height={self.resized_dim}', '!',
             'videorate', '!',
-            'video/x-raw,framerate=2/1', '!',
+            f'video/x-raw,framerate={self.video_fps}/1', '!',
             encoder, *encoder_params, '!',
             'h264parse', '!',
 
-            'identity', 'eos-after=17', '!',
+            f'identity', f'eos-after={self.video_frame_count + 1}', '!',
             'mp4mux', '!',
-            'filesink', f'location={preprocessed_video_path}'
+            'filesink', f'location={self.video_output_path}'
         ]
 
         # Execute GStreamer pipeline; fall back to OpenCV result on failure.
         try:
-            preprocessed_video_path = execute_gst_pipeline(pipeline, platform_name, preprocessed_video_path)
-            logger.info(f"GStreamer preprocessed video saved to: {preprocessed_video_path}")
+            execute_gst_pipeline(pipeline, platform_name, self.video_output_path)
+            logger.info(f"GStreamer preprocessed video saved to: {self.video_output_path}")
         except Exception as e:
             logger.warning(f"GStreamer pipeline failed unexpectedly, falling back to OpenCV: {e}")
-            preprocessed_video_path = opencv_fallback(input_path, preprocessed_video_path)
-        return preprocessed_video_path
+            opencv_fallback(
+                input_path, self.video_output_path, self.resized_dim, self.video_frame_count,
+                fps=self.video_fps,
+            )
+        return self.video_output_path
 
     def preprocess_image(self, input_path: str) -> str:
-        """Resize image to 336x336 and save to temporary file"""
+        """Resize image to specified dimensions and save to temporary file"""
         try:
             logger.info(f"Processing image: {input_path}")
             img = Image.open(input_path)
-            img = img.resize((336, 336))
+            img = img.resize((self.resized_dim, self.resized_dim))
 
             with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp_file:
                 preprocessed_image_path = tmp_file.name
@@ -214,6 +212,14 @@ class QwenVL(Llm):
 
     def download_http_url(self, url: str) -> str:
         """Stream a media file from an HTTP/HTTPS URL into a unique temp file."""
+        # Constants for media download and processing
+        # 100 MB for single file
+        MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
+        # timeout for establishing the connection or reading data (seconds)
+        CONNECT_TIMEOUT = 30
+        # Timeout for whole download operation (seconds)
+        TOTAL_TIMEOUT = 300
+
         # Only take the extension from the URL (GStreamer/PIL may rely on it);
         # the filename itself is not used
         ext = os.path.splitext(os.path.basename(urlparse(url).path))[1].lower()
@@ -221,7 +227,7 @@ class QwenVL(Llm):
 
         tmp_path = None
         try:
-            with requests.get(url, stream=True, timeout=self.CONNECT_TIMEOUT) as resp:
+            with requests.get(url, stream=True, timeout=CONNECT_TIMEOUT) as resp:
                 resp.raise_for_status()
 
                 # Validate Content-Type before writing anything to disk
@@ -235,15 +241,15 @@ class QwenVL(Llm):
                 # Reject early if Content-Length already exceeds the limit
                 content_length = resp.headers.get("Content-Length")
                 if (content_length and content_length.isdigit()
-                        and int(content_length) > self.MAX_DOWNLOAD_BYTES):
+                        and int(content_length) > MAX_DOWNLOAD_BYTES):
                     raise HTTPException(
                         status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                        detail=f"File too large (> {self.MAX_DOWNLOAD_BYTES} bytes): {url}",
+                        detail=f"File too large (> {MAX_DOWNLOAD_BYTES} bytes): {url}",
                     )
 
                 # Stream into a unique temp file,
                 # enforcing both the byte limit and the total time limit
-                deadline = time.monotonic() + self.TOTAL_TIMEOUT
+                deadline = time.monotonic() + TOTAL_TIMEOUT
                 deadline_passed = False
                 downloaded = 0
                 with tempfile.NamedTemporaryFile(prefix="dl_", suffix=suffix, delete=False) as f:
@@ -253,15 +259,15 @@ class QwenVL(Llm):
                         if deadline_passed:
                             raise HTTPException(
                                 status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-                                detail=f"Download exceeded {self.TOTAL_TIMEOUT}s: {url}",
+                                detail=f"Download exceeded {TOTAL_TIMEOUT}s: {url}",
                             )
                         if not chunk:
                             continue
                         downloaded += len(chunk)
-                        if downloaded > self.MAX_DOWNLOAD_BYTES:
+                        if downloaded > MAX_DOWNLOAD_BYTES:
                             raise HTTPException(
                                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                                detail=f"File too large (> {self.MAX_DOWNLOAD_BYTES} bytes): {url}",
+                                detail=f"File too large (> {MAX_DOWNLOAD_BYTES} bytes): {url}",
                             )
                         f.write(chunk)
 
@@ -309,19 +315,21 @@ class QwenVL(Llm):
 
     def decode_data_uri(self, data_uri: str, media_type: str) -> str:
         """Decode data URI and save to temporary file"""
-        if ',' not in data_uri:
-            logger.error(f"Invalid data URI format: {data_uri}")
+        if not data_uri.startswith("data:") or ',' not in data_uri:
+            logger.error(f"Invalid data URI format for {media_type} content")
             raise ValueError(f"Invalid data URI format for {media_type} content")
 
-        base64_data = data_uri.split(',')[1]
-        mime_part = data_uri.split(',')[0]
-        mime_type = mime_part.split(':')[1].split(';')[0]
+        mime_part, base64_data = data_uri.split(',', 1)
+        # mime_part looks like "data:<mime-type>[;base64]"; tolerate a missing
+        # mime type ("data:,...") instead of raising IndexError.
+        mime_type = mime_part[len("data:"):].split(';')[0]
+        subtype = mime_type.split('/')[-1].lower() if '/' in mime_type else ""
+        file_extension = _MIME_EXTENSION_OVERRIDES.get(subtype, subtype)
+        binary_data = base64.b64decode(base64_data)
 
-        file_extension = mime_type.split('/')[-1]
-
-        with tempfile.NamedTemporaryFile(suffix=f".{file_extension}", delete=False) as tmp_file:
+        suffix = f".{file_extension}" if file_extension else ""
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp_file:
             file_path = tmp_file.name
-            binary_data = base64.b64decode(base64_data)
             tmp_file.write(binary_data)
         self.temp_files.append(file_path)
         return file_path
@@ -330,7 +338,7 @@ class QwenVL(Llm):
     def chat_template_size(self) -> int:
         return cast(
             ShapedTensor,
-            self.ImageProcessor.apply_chat_template(
+            self.processor.apply_chat_template(
                 conversation=[{"role": "user", "content": ""}],
                 add_generation_prompt=True,
                 tokenize=True,
@@ -381,7 +389,7 @@ class QwenVL(Llm):
         if (
             not latest_video
             and not last_image_url
-            and self.model_type != "qwen_vl_multimodal"
+            and self.model_type != self.multimodal_type
         ):
             logger.error("No video or image content found in user message")
             raise HTTPException(
@@ -390,13 +398,13 @@ class QwenVL(Llm):
             )
 
         # Check if we are actually processing the correct media type.
-        if self.model_type == "qwen_vl_video" and last_image_url:
+        if self.model_type == self.video_type and last_image_url:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Video Model only supports Video input."
             )
 
-        if self.model_type == "qwen_vl_image" and latest_video:
+        if self.model_type == self.image_type and latest_video:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Image Model only supports Image input."
@@ -446,9 +454,9 @@ class QwenVL(Llm):
             media_block = {
                 "type": "video",
                 "video": latest_video,
-                "fps": self.processor.fps,
-                "resized_height": self.processor.resized_height,
-                "resized_width": self.processor.resized_width,
+                "fps": self.video_fps,
+                "resized_height": self.resized_dim,
+                "resized_width": self.resized_dim,
             }
 
         if last_image_url:
@@ -468,13 +476,13 @@ class QwenVL(Llm):
                     detail=f"Requested image does not exist: {image_path}"
                 )
 
-            # Preprocess the image (resize to 336x336) and reference the file path.
+            # Preprocess the image and reference the file path.
             preprocessed_image = self.preprocess_image(image_path)
             media_block = {
                 "type": "image",
                 "image": preprocessed_image,
-                "resized_height": 336,
-                "resized_width": 336,
+                "resized_height": self.resized_dim,
+                "resized_width": self.resized_dim,
             }
 
         def build_conversation(messages):
@@ -502,22 +510,64 @@ class QwenVL(Llm):
 
         def text_encoding(conversation):
             """Render the conversation and return (text, text token count)."""
-            text = self.ImageProcessor.apply_chat_template(
+            text = self.processor.apply_chat_template(
                 conversation, tokenize=False, add_generation_prompt=True
             )
-            return text, len(self.ImageProcessor.tokenizer.encode(text))
+            return text, len(self.processor.tokenizer.encode(text))
+
 
         def input_encoding(conversation, text):
-            """Run the vision pipeline and build the model inputs."""
-            vision_info = self.VisionProcessor(conversation)
-            image_inputs, video_inputs = vision_info[0], vision_info[1]
-            return self.ImageProcessor(
+            """
+            Generate the model inputs using staged processing.
+            Stage 1: Process the conversation through the vision processor 
+                    to obtain image and video inputs.
+            Stage 2: Build the final model inputs using the processed text, 
+                    images, and videos.
+            For Qwen2.5, use_video_metadata is False, video_kwargs will be 
+            generated by processor and passed to chat template.
+            For Qwen3, use_video_metadata is True, metadata will be 
+            generated by processor and passed to chat template.
+            """
+            image_inputs, video_inputs, video_kwargs = self.VisionProcessor(
+                conversation,
+                return_video_kwargs=True,
+                image_patch_size=self.image_patch_size,
+                return_video_metadata=self.use_video_metadata,
+            )
+
+            processor_kwargs = dict(video_kwargs or {})
+            # Media is already resized to the fixed spatial dimensions.
+            processor_kwargs["do_resize"] = False
+
+            if self.use_video_metadata:
+                video_metadata = None
+
+                if video_inputs:
+                    for index, item in enumerate(video_inputs):
+                        if not isinstance(item, (tuple, list)) or len(item) != 2:
+                            message = (
+                                f"VisionProcessor returned invalid video_inputs[{index}]: "
+                                "expected a (video, metadata) pair "
+                                "when return_video_metadata=True, "
+                                f"got {type(item).__name__}"
+                            )
+                            logger.error(message)
+                            raise ValueError(message)
+                    videos, metadata = zip(*video_inputs)
+                    video_inputs = list(videos)
+                    video_metadata = list(metadata)
+
+                processor_kwargs["video_metadata"] = video_metadata
+
+            return self.processor(
                 text=[text],
                 images=image_inputs,
                 videos=video_inputs,
                 padding=True,
                 return_tensors="pt",
+                **processor_kwargs,
             )
+
 
         # First pass: measure the prompt as-is. The media block rides on the
         # last turn and its token footprint is independent of the history, so

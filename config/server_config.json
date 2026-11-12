@@ -86,7 +86,7 @@
         {
             "name": "Qwen3-VL-2B-Instruct",
             "description": "Qwen3-VL 2B Instruct multimodal model.",
-            "type": "qwen_vl_multimodal",
+            "type": "qwen3_vl_multimodal",
             "tool_calling": "no",
             "max_prompt_size": 2047,
             "enabled": false

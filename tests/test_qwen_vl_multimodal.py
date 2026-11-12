@@ -872,9 +872,6 @@ def test_max_prompt_size_default_trims_long_history(client, load_multimodal_mode
     prompt exceeds the budget is trimmed (oldest messages dropped) instead of
     rejected, and still answers about the media."""
 
-    if model_type != TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE:
-        pytest.skip("This test only applies to Qwen2.5-VL.")
-
     long_paragraph = (
         "This filler paragraph exists purely to push the conversation over the "
         "prompt budget so the history trimming path is exercised. "
@@ -913,9 +910,6 @@ def test_max_prompt_size_default_trims_long_history(client, load_multimodal_mode
 
 
 def test_max_prompt_size_1000_media_alone_exceeds(client, check_assets, slow_down_tests, model_name, model_type):
-    if model_type != TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE:
-        pytest.skip("This test only applies to Qwen2.5-VL.")
-
     """max_prompt_size=1000: the video alone (16 frames = 1152 tokens) exceeds
     the budget before any text is considered - rejected by the media size
     check, since trimming text cannot help."""
@@ -943,9 +937,6 @@ def test_max_prompt_size_1000_media_alone_exceeds(client, check_assets, slow_dow
 
 
 def test_max_prompt_size_1300_text_overflows_after_media(client, check_assets, slow_down_tests, model_name, model_type):
-    if model_type != TEST_QWEN_VL_MULTIMODAL_MODEL_TYPE:
-        pytest.skip("This test only applies to Qwen2.5-VL.")
-
     """max_prompt_size=1300: the video (1152 tokens) passes the media check,
     leaving a ~149-token text budget. A >200-token prompt exhausts the trim
     loop and is rejected with the exact token count."""

@@ -63,8 +63,6 @@ class ShapedTensor(Protocol):
     def shape(self) -> Sequence[int]: ...
 
 class Llm(ABC):
-
-
     def __init__(self,
         *,
         model_name: str,
@@ -174,6 +172,7 @@ class Llm(ABC):
 
         tool_parser_factory = ToolParserFactory()
         self.tool_parser = tool_parser_factory.create(tool_calling)
+        return self.tool_parser
 
     @abstractmethod
     def load_model(self):
