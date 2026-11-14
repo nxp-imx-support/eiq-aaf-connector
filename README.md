@@ -112,10 +112,7 @@ The LLM generation parameters are as follows:
 | `top_k` | integer | Yes | `0` | Limits sampling to top K most likely tokens. 0 disables top-k filtering | ≥ 0 | `0` |
 | `top_p` | float | Yes | `0.0` | Nucleus sampling threshold. 0.0 disables top-p filtering | 0.0 - 1.0 | `0.0` |
 | `repeat_penalty` | float | Yes | `1.12` | Penalty applied to repeated tokens to reduce repetition | Any float | `1.12` |
-| `repeat_last_n` | integer | Yes | `32` | Number of previous tokens to consider for repeat penalty | Any integer | `32` |
 | `ngram_penalty` | integer | Yes | `10` | Penalty for repeated n-grams to prevent repetitive patterns | Any integer | `10` |
-| `frequency_penalty` | float | Yes | `1.12` | Penalty applied based on token frequency in the generated text | Any float | `1.12` |
-| `suppress_penalty` | float | Yes | `100.0` | Penalty value used to suppress specific tokens during generation | Any float | `100.0` |
 
 
 The model configuration parameters are as follows:
@@ -166,15 +163,12 @@ Notes:
         "top_k": 0,
         "top_p": 0.0,
         "repeat_penalty": 1.12,
-        "repeat_last_n": 32,
         "ngram_penalty": 10,
         "target_token_post_mcp": 1,
         "target_token_pre_mcp": 1,
         "target_prompt_post_mcp": 1,
         "target_prompt_pre_mcp": 1,
-        "is_model_specd": 0,
-        "frequency_penalty": 1.12,
-        "suppress_penalty": 100.0
+        "is_model_specd": 0
     },
 
     "available_models": [

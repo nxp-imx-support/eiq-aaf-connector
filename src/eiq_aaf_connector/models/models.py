@@ -221,10 +221,7 @@ class LlmConfig(BaseModel):
     #    "top_k": 0,
     #    "top_p": 0.0,
     #    "repeat_penalty": 1.12,
-    #    "repeat_last_n": 32,
     #    "ngram_penalty": 10,
-    #    "frequency_penalty": 1.12,
-    #    "suppress_penalty": 100.0
 
     llm_params: dict[str, int | float] | None = None
 

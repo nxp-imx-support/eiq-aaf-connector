@@ -28,10 +28,7 @@ class LLMParams(OverridableBaseModel):
     top_k: int = Field(ge=0)
     top_p: float = Field(ge=0.0, le=1.0)
     repeat_penalty: float
-    repeat_last_n: int
     ngram_penalty: int
-    frequency_penalty: float
-    suppress_penalty: float
 
     @computed_field
     @property

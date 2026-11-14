@@ -18,6 +18,16 @@ pipeline {
             defaultValue: '',
             description: 'Override QwenVL test model name (leave empty for default from config)'
         )
+        string(
+            name: 'PYTEST_TEST_FILE',
+            defaultValue: '',
+            description: 'Optional pytest file/node prefix to run (e.g. tests/test_main.py)'
+        )
+        string(
+            name: 'PYTEST_TEST_CASE',
+            defaultValue: '',
+            description: 'Optional pytest case selector appended to file (e.g. test_completion or TestClass::test_x)'
+        )
     }
 
     options{
@@ -98,6 +108,7 @@ pipeline {
                 script {
                     def testExitCode = 0
                     def envVars = buildEnvVars()
+                    def pytestSelectionPosargs = buildPytestSelectionPosargs()
                     def embeddingCache = "/${TARGET_USER}/.cache/huggingface/hub/models--sentence-transformers--all-MiniLM-L6-v2/snapshots"
 
                     try {
@@ -113,7 +124,7 @@ pipeline {
                             else
                                 echo 'No cached all-MiniLM-L6-v2 snapshot found; keeping existing network settings'
                             fi
-                            ${envVars}uv run tox -e built --recreate --result-json test-results/tox-result.json 2>&1 | tee tox-output.log
+                            ${envVars}uv run tox -e built --recreate --result-json test-results/tox-result.json${pytestSelectionPosargs} 2>&1 | tee tox-output.log
                         """)
                     } catch (Exception e) {
                         testExitCode = 1
@@ -377,6 +388,8 @@ JSONEOF
                 echo "Test Configuration:"
                 echo "  Model: ${params.TEST_MODEL_NAME ?: 'qwen2_5-7b (default)'}"
                 echo "  VL Model: ${params.TEST_QWEN_VL_MODEL_NAME ?: 'qwen2_5-vl-3b (default)'}"
+                echo "  Pytest file selector: ${params.PYTEST_TEST_FILE ?: '(all tests)'}"
+                echo "  Pytest case selector: ${params.PYTEST_TEST_CASE ?: '(all cases in selected scope)'}"
             }
 
             archiveArtifacts artifacts: "logs/**", allowEmptyArchive: true
@@ -443,6 +456,30 @@ def buildEnvVars() {
         envVars += "TEST_QWEN_VL_MODEL_NAME='${params.TEST_QWEN_VL_MODEL_NAME}' "
     }
     return envVars
+}
+
+def buildPytestSelectionPosargs() {
+    def pytestTestFile = params.PYTEST_TEST_FILE?.trim()
+    def pytestTestCase = params.PYTEST_TEST_CASE?.trim()
+
+    if (!pytestTestFile && pytestTestCase) {
+        error("PYTEST_TEST_CASE requires PYTEST_TEST_FILE to be set.")
+    }
+
+    if (!pytestTestFile) {
+        return ""
+    }
+
+    def pytestNodeId = pytestTestFile
+    if (pytestTestCase) {
+        pytestNodeId += "::${pytestTestCase}"
+    }
+
+    return " -- ${shellSingleQuote(pytestNodeId)}"
+}
+
+def shellSingleQuote(String value) {
+    return "'${value.replace("'", "'\"'\"'")}'"
 }
 
 def collectTestArtifacts() {

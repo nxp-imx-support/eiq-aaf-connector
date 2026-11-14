@@ -214,6 +214,12 @@ class Llm(ABC):
         if "top_p" in llm_params.model_fields_set:
             ara_generation_config.top_p = llm_params.top_p
 
+        if "repeat_penalty" in llm_params.model_fields_set:
+            ara_generation_config.repetition_penalty = llm_params.repeat_penalty
+
+        if "ngram_penalty" in llm_params.model_fields_set:
+            ara_generation_config.no_repeat_ngram_size = llm_params.ngram_penalty
+
         if "max_completion_tokens" in llm_params.model_fields_set:
             ara_generation_config.max_length = llm_params.max_completion_tokens
 
