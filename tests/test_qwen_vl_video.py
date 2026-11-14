@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from src.eiq_aaf_connector.main import app
 from src.eiq_aaf_connector.models.models import LlmConfig
 
+from .common.llm_helpers import unload_model, wait_model_load
 from .common.test_setup import (
     QWEN_VL_VIDEO_SUPPORTS_IMAGE,
     QWEN_VL_VIDEO_SUPPORTS_VIDEO,
@@ -29,9 +30,7 @@ from .common.qwen_vl_helpers import (
     extract_content_from_chunks,
     image_to_data_uri,
     parse_sse_response,
-    unload_model,
     video_to_data_uri,
-    wait_model_load,
 )
 
 

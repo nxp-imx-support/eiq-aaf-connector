@@ -27,13 +27,17 @@ from fastapi.testclient import TestClient
 from src.eiq_aaf_connector.main import app
 from src.eiq_aaf_connector.models.models import LlmConfig
 
+from .common.llm_helpers import (
+    count_repeated_ngrams,
+    repeated_token_ratio,
+    unload_model,
+    wait_model_load,
+)
 from .common.qwen_vl_helpers import (
     extract_content_from_chunks,
     image_to_data_uri,
     parse_sse_response,
-    unload_model,
     video_to_data_uri,
-    wait_model_load,
 )
 from .common.test_setup import (
     TEST_QWEN_VL_MULTIMODAL_MODEL_NAME,
@@ -545,6 +549,238 @@ def test_completion_params_greedy_strategy_consistent_output(client, load_multim
     output1 = response1.json()["choices"][0]["message"]["content"]
     output2 = response2.json()["choices"][0]["message"]["content"]
     assert output1 == output2
+
+
+@pytest.mark.flaky(reruns=3, reruns_delay=5)
+def test_repeat_penalty_effect_with_image(client, load_multimodal_model, slow_down_tests, model_name):
+    prompt = (
+        "Describe this image as a rhythmic chant. "
+        "Deliberately repeat short words and phrases many times."
+    )
+
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": str(IMAGE_PATH)}},
+            ],
+        }
+    ]
+
+    baseline_response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": model_name,
+            "messages": messages,
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 96,
+            "repeat_penalty": 1.0,
+        },
+    )
+    assert baseline_response.status_code == status.HTTP_200_OK, baseline_response.json()
+
+    penalized_response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": model_name,
+            "messages": messages,
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 96,
+            "repeat_penalty": 2.0,
+        },
+    )
+    assert penalized_response.status_code == status.HTTP_200_OK, penalized_response.json()
+
+    baseline_output = baseline_response.json()["choices"][0]["message"]["content"]
+    penalized_output = penalized_response.json()["choices"][0]["message"]["content"]
+
+    baseline_ratio = repeated_token_ratio(baseline_output)
+    penalized_ratio = repeated_token_ratio(penalized_output)
+
+    print(
+        f"repeat_penalty(image): repeated_token_ratio baseline={baseline_ratio:.4f}, "
+        f"penalized={penalized_ratio:.4f}"
+    )
+    assert penalized_ratio <= baseline_ratio
+
+
+@pytest.mark.flaky(reruns=3, reruns_delay=5)
+def test_repeat_penalty_effect_with_video(client, load_multimodal_model, slow_down_tests, model_name):
+    prompt = (
+        "Describe this video as a rhythmic chant. "
+        "Deliberately repeat short words and phrases many times."
+    )
+
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {"type": "video_url", "video_url": {"url": str(VIDEO_SHORT_PATH)}},
+            ],
+        }
+    ]
+
+    baseline_response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": model_name,
+            "messages": messages,
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 96,
+            "repeat_penalty": 1.0,
+        },
+    )
+    assert baseline_response.status_code == status.HTTP_200_OK, baseline_response.json()
+
+    penalized_response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": model_name,
+            "messages": messages,
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 96,
+            "repeat_penalty": 2.0,
+        },
+    )
+    assert penalized_response.status_code == status.HTTP_200_OK, penalized_response.json()
+
+    baseline_output = baseline_response.json()["choices"][0]["message"]["content"]
+    penalized_output = penalized_response.json()["choices"][0]["message"]["content"]
+
+    baseline_ratio = repeated_token_ratio(baseline_output)
+    penalized_ratio = repeated_token_ratio(penalized_output)
+
+    print(
+        f"repeat_penalty(video): repeated_token_ratio baseline={baseline_ratio:.4f}, "
+        f"penalized={penalized_ratio:.4f}"
+    )
+    assert penalized_ratio <= baseline_ratio
+
+
+@pytest.mark.flaky(reruns=3, reruns_delay=5)
+def test_ngram_penalty_effect_with_image(client, load_multimodal_model, slow_down_tests, model_name):
+    prompt = (
+        "Describe this image with repeated pattern words: "
+        "alpha beta gamma alpha beta gamma."
+    )
+
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": str(IMAGE_PATH)}},
+            ],
+        }
+    ]
+
+    baseline_response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": model_name,
+            "messages": messages,
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 96,
+            "ngram_penalty": 0,
+        },
+    )
+    assert baseline_response.status_code == status.HTTP_200_OK, baseline_response.json()
+
+    penalized_response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": model_name,
+            "messages": messages,
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 96,
+            "ngram_penalty": 3,
+        },
+    )
+    assert penalized_response.status_code == status.HTTP_200_OK, penalized_response.json()
+
+    baseline_output = baseline_response.json()["choices"][0]["message"]["content"]
+    penalized_output = penalized_response.json()["choices"][0]["message"]["content"]
+
+    baseline_repeated_trigrams = count_repeated_ngrams(baseline_output, 3)
+    penalized_repeated_trigrams = count_repeated_ngrams(penalized_output, 3)
+
+    print(
+        f"ngram_penalty(image): repeated_trigrams baseline={baseline_repeated_trigrams}, "
+        f"penalized={penalized_repeated_trigrams}"
+    )
+    assert penalized_repeated_trigrams <= baseline_repeated_trigrams
+
+
+@pytest.mark.flaky(reruns=3, reruns_delay=5)
+def test_ngram_penalty_effect_with_video(client, load_multimodal_model, slow_down_tests, model_name):
+    prompt = (
+        "Describe this video with repeated pattern words: "
+        "alpha beta gamma alpha beta gamma."
+    )
+
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {"type": "video_url", "video_url": {"url": str(VIDEO_SHORT_PATH)}},
+            ],
+        }
+    ]
+
+    baseline_response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": model_name,
+            "messages": messages,
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 96,
+            "ngram_penalty": 0,
+        },
+    )
+    assert baseline_response.status_code == status.HTTP_200_OK, baseline_response.json()
+
+    penalized_response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": model_name,
+            "messages": messages,
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 96,
+            "ngram_penalty": 3,
+        },
+    )
+    assert penalized_response.status_code == status.HTTP_200_OK, penalized_response.json()
+
+    baseline_output = baseline_response.json()["choices"][0]["message"]["content"]
+    penalized_output = penalized_response.json()["choices"][0]["message"]["content"]
+
+    baseline_repeated_trigrams = count_repeated_ngrams(baseline_output, 3)
+    penalized_repeated_trigrams = count_repeated_ngrams(penalized_output, 3)
+
+    print(
+        f"ngram_penalty(video): repeated_trigrams baseline={baseline_repeated_trigrams}, "
+        f"penalized={penalized_repeated_trigrams}"
+    )
+    assert penalized_repeated_trigrams <= baseline_repeated_trigrams
 
 
 ###################################################################################################

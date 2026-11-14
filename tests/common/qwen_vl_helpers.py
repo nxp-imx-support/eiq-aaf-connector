@@ -13,29 +13,7 @@
 
 import base64
 import json
-import time
 from pathlib import Path
-
-from fastapi import status
-
-
-def wait_model_load(client, model_name: str, timeout: int = 180):
-    """Wait for model to finish loading."""
-    response = client.get(f"/v1/models/{model_name}")
-
-    timeout_count = 0
-    while response.json()["data"]["ready"] != True:
-        time.sleep(5)
-        response = client.get(f"/v1/models/{model_name}")
-        timeout_count += 1
-        assert timeout_count < timeout, f"Model loading timed out after {timeout * 5} seconds"
-
-
-def unload_model(client, model_name: str):
-    """Unload a model if it's loaded."""
-    response = client.get(f"/v1/models/{model_name}")
-    if response.status_code != status.HTTP_404_NOT_FOUND:
-        response = client.delete(f"/v1/models/{model_name}")
 
 
 def video_to_data_uri(video_path: Path) -> str:

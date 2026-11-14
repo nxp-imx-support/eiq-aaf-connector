@@ -20,6 +20,12 @@ from fastapi.testclient import TestClient
 from src.eiq_aaf_connector.main import app
 from src.eiq_aaf_connector.models.models import LlmConfig
 
+from .common.llm_helpers import (
+    count_repeated_ngrams,
+    repeated_token_ratio,
+    unload_model,
+    wait_model_load,
+)
 from .common.test_setup import TEST_MODEL_NAME, TEST_MODEL_TYPE, TEST_TOOL_CALLING_MODES
 
 
@@ -45,17 +51,6 @@ def test_models(client):
     assert response.json()
 
 
-def wait_model_load(client, model_name: str):
-    response = client.get(f"/v1/models/{model_name}")
-
-    timeout_count = 0
-    while response.json()["data"]["ready"] != True:
-        time.sleep(5)
-        response = client.get(f"/v1/models/{model_name}")
-        timeout_count = timeout_count + 1
-        assert timeout_count < 100
-
-
 def test_load_model(client):
     response = client.post(
         "/v1/models",
@@ -64,7 +59,7 @@ def test_load_model(client):
     assert response.status_code == status.HTTP_202_ACCEPTED
     assert response.json()["detail"] == "Loading in progress."
 
-    wait_model_load(client, TEST_MODEL_NAME)
+    wait_model_load(client, TEST_MODEL_NAME, timeout_seconds=600)
 
 
 @pytest.mark.skip()
@@ -103,21 +98,14 @@ def load_model(request, client):
         or response.status_code == status.HTTP_201_CREATED
     )
 
-    wait_model_load(client, TEST_MODEL_NAME)
+    wait_model_load(client, TEST_MODEL_NAME, timeout_seconds=600)
 
     return
-
-
-def unload_model(client):
-    response = client.get(f"/v1/models/{TEST_MODEL_NAME}")
-    if response.status_code != status.HTTP_404_NOT_FOUND:
-        response = client.delete(f"/v1/models/{TEST_MODEL_NAME}")
-
 
 @pytest.mark.parametrize("run_number", [1, 2])
 def test_load_unload_model_twice(client, run_number):
     if run_number == 1:
-        unload_model(client)
+        unload_model(client, TEST_MODEL_NAME)
 
     response = client.post(
         "/v1/models", json=LlmConfig(name=TEST_MODEL_NAME, tool_calling="").model_dump()
@@ -127,9 +115,9 @@ def test_load_unload_model_twice(client, run_number):
         or response.status_code == status.HTTP_201_CREATED
     )
 
-    wait_model_load(client, TEST_MODEL_NAME)
+    wait_model_load(client, TEST_MODEL_NAME, timeout_seconds=600)
 
-    unload_model(client)
+    unload_model(client, TEST_MODEL_NAME)
 
 
 ###################################################################################################
@@ -502,6 +490,103 @@ def test_completion_params_invalid_llm_temperature(client, load_model):
         },
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_ENTITY
+
+
+@pytest.mark.flaky(reruns=3, reruns_delay=5)
+def test_completion_params_repeat_penalty_effect(client, load_model):
+    prompt = (
+        "Write a long chant by repeating short phrases. "
+        "Prefer reusing the same words many times."
+    )
+
+    base_response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 96,
+            "repeat_penalty": 1.0,
+        },
+    )
+    assert base_response.status_code == status.HTTP_200_OK, base_response.json()
+
+    penalized_response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 96,
+            "repeat_penalty": 2.0,
+        },
+    )
+    assert penalized_response.status_code == status.HTTP_200_OK, penalized_response.json()
+
+    base_output = base_response.json()["choices"][0]["message"]["content"]
+    penalized_output = penalized_response.json()["choices"][0]["message"]["content"]
+
+    base_repeated_token_ratio = repeated_token_ratio(base_output)
+    penalized_repeated_token_ratio = repeated_token_ratio(penalized_output)
+
+    print(
+        "repeat_penalty effect: repeated_token_ratio "
+        f"baseline={base_repeated_token_ratio:.4f}, "
+        f"penalized={penalized_repeated_token_ratio:.4f}"
+    )
+    assert penalized_repeated_token_ratio <= base_repeated_token_ratio
+
+
+@pytest.mark.flaky(reruns=3, reruns_delay=5)
+def test_completion_params_ngram_penalty_effect(client, load_model):
+    prompt = (
+        "Write around 80 words by continuing this repetitive pattern: "
+        "alpha beta gamma alpha beta gamma."
+    )
+
+    base_response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 96,
+            "ngram_penalty": 0,
+        },
+    )
+    assert base_response.status_code == status.HTTP_200_OK, base_response.json()
+
+    penalized_response = client.post(
+        "/v1/chat/completions",
+        json={
+            "model": TEST_MODEL_NAME,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.0,
+            "top_k": 0,
+            "top_p": 0.0,
+            "max_completion_tokens": 96,
+            "ngram_penalty": 3,
+        },
+    )
+    assert penalized_response.status_code == status.HTTP_200_OK, penalized_response.json()
+
+    base_output = base_response.json()["choices"][0]["message"]["content"]
+    penalized_output = penalized_response.json()["choices"][0]["message"]["content"]
+
+    base_repeated_trigrams = count_repeated_ngrams(base_output, 3)
+    penalized_repeated_trigrams = count_repeated_ngrams(penalized_output, 3)
+
+    print(
+        f"ngram_penalty effect: repeated_trigrams baseline={base_repeated_trigrams}, "
+        f"penalized={penalized_repeated_trigrams}"
+    )
+    assert penalized_repeated_trigrams <= base_repeated_trigrams
 
 
 ###################################################################################################
@@ -2408,7 +2493,7 @@ def test_devices_after_model_load(client, load_model):
 def test_devices_memory_changes_after_model_load(client):
     """Test that memory utilization changes after loading a model."""
     # Unload model first to get baseline
-    unload_model(client)
+    unload_model(client, TEST_MODEL_NAME)
 
     # Get initial memory state
     response_before = client.get("/v1/devices")
@@ -2421,7 +2506,7 @@ def test_devices_memory_changes_after_model_load(client):
         json=LlmConfig(name=TEST_MODEL_NAME, type=TEST_MODEL_TYPE).model_dump(),
     )
     assert response.status_code in [status.HTTP_202_ACCEPTED, status.HTTP_201_CREATED]
-    wait_model_load(client, TEST_MODEL_NAME)
+    wait_model_load(client, TEST_MODEL_NAME, timeout_seconds=600)
 
     # Get memory state after model load
     response_after = client.get("/v1/devices")
@@ -2449,7 +2534,7 @@ def test_devices_memory_decreases_after_model_unload(client, load_model):
     data_before = response_before.json()
 
     # Unload model
-    unload_model(client)
+    unload_model(client, TEST_MODEL_NAME)
 
     # Get memory state after model unload
     response_after = client.get("/v1/devices")
@@ -2473,7 +2558,7 @@ def test_devices_memory_decreases_after_model_unload(client, load_model):
         "/v1/models",
         json=LlmConfig(name=TEST_MODEL_NAME, type=TEST_MODEL_TYPE).model_dump(),
     )
-    wait_model_load(client, TEST_MODEL_NAME)
+    wait_model_load(client, TEST_MODEL_NAME, timeout_seconds=600)
 
 
 def test_devices_no_duplicate_models(client, load_model):
