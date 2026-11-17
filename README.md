@@ -111,9 +111,11 @@ The LLM generation parameters are as follows:
 | `temperature` | float | Yes | `0.0` | Controls randomness in token selection. Lower values make output more deterministic | 0.0 - 2.0 | `0.0` |
 | `top_k` | integer | Yes | `0` | Limits sampling to top K most likely tokens. 0 disables top-k filtering | ≥ 0 | `0` |
 | `top_p` | float | Yes | `0.0` | Nucleus sampling threshold. 0.0 disables top-p filtering | 0.0 - 1.0 | `0.0` |
-| `repeat_penalty` | float | Yes | `1.12` | Penalty applied to repeated tokens to reduce repetition | Any float | `1.12` |
-| `ngram_penalty` | integer | Yes | `10` | Penalty for repeated n-grams to prevent repetitive patterns | Any integer | `10` |
+| `repeat_penalty` | float | Yes | `1.0` | Controls repeated-token scores. `1.0` disables the penalty; values above `1.0` discourage repetition; values between `0.0` and `1.0` encourage repetition | `> 0.0` | `1.0` |
+| `ngram_penalty` | integer | Yes | `0` | Size of token n-grams that must not repeat. `0` disables blocking; a positive integer `n` blocks repeated sequences of `n` tokens | `>= 0` | `0` |
 
+Repetition control notes:
+- For decoder-only models, repetition checks also consider the prompt. For JSON output, tool calling, or verbatim copying, keep `repeat_penalty=1.0` and `ngram_penalty=0` to avoid repetition controls interfering with required output. These settings do not themselves guarantee valid JSON.
 
 The model configuration parameters are as follows:
 
@@ -162,8 +164,8 @@ Notes:
         "temperature": 0.0,
         "top_k": 0,
         "top_p": 0.0,
-        "repeat_penalty": 1.12,
-        "ngram_penalty": 10,
+        "repeat_penalty": 1.0,
+        "ngram_penalty": 0,
         "target_token_post_mcp": 1,
         "target_token_pre_mcp": 1,
         "target_prompt_post_mcp": 1,
