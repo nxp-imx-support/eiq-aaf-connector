@@ -1,0 +1,20 @@
+#  This file is used to suppress false positives reported by Pylint.
+[TYPECHECK]
+# src/eiq_aaf_connector/__init__.py:46:4: E1120: 
+# No value for argument 'app' in function call (no-value-for-parameter)
+signature-mutators = click.decorators.command
+
+# src/eiq_aaf_connector/benchmark/guidedgen_bench.py:18:0: E0401: 
+# Unable to import 'outlines_core.json_schema' (import-error)
+ignored-modules = outlines_core.json_schema
+
+# OpenCV exposes these members dynamically from its native extension.
+# src/eiq_aaf_connector/model_utils/video_processing.py:41:14: E1101: 
+# Module 'cv2' has no 'VideoCapture' member (no-member)
+generated-members =
+    cv2\.VideoCapture\Z,
+    cv2\.CAP_PROP_FRAME_COUNT\Z,
+    cv2\.CAP_PROP_POS_FRAMES\Z,
+    cv2\.resize\Z,
+    cv2\.VideoWriter_fourcc\Z,
+    cv2\.VideoWriter\Z

@@ -123,7 +123,7 @@ class ChatRequest(BaseModel):
         if isinstance(data, dict):
             llm_params_dict = {
                 field_name: data.pop(field_name)
-                for field_name in LLMParams.model_fields
+                for field_name in LLMParams.model_fields.keys()
                 if field_name in data
             }
             if llm_params_dict:
