@@ -30,8 +30,17 @@ pipeline {
         )
     }
 
-    options{
-        lock(variable: 'RESOURCES', extra: [[label: params.BOARD_TYPE == 'any' ? 'i.mx8mp-frdm-bj || i.mx95-frdm-b1' : params.BOARD_TYPE, resource: null, quantity: 1]], resource: null)
+    options {
+        lock(
+            variable: 'RESOURCES',
+            extra: [[
+                label: (!params.BOARD_TYPE || params.BOARD_TYPE == 'any') ?
+                    'i.mx8mp-frdm-bj || i.mx95-frdm-b1' : params.BOARD_TYPE,
+                resource: null,
+                quantity: 1
+            ]],
+            resource: null
+        )
         timestamps()
         timeout(time: 4, unit: 'HOURS')
     }
