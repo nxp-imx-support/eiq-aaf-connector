@@ -1230,7 +1230,7 @@ dependencies = [
     { name = "transformers" },
 ]
 wheels = [
-    { filename = "optimum_ara-1.1.1-py3-none-any.whl", hash = "sha256:9da56a09825f7800051424e1a5f689b1980eb59f1ff84e112139d97475614c5c" },
+    { filename = "optimum_ara-1.1.1-py3-none-any.whl", hash = "sha256:85fc66389855a1b0a9c1925e75ec475aceb7355bf20d06392f05c5edd630e716" },
 ]
 
 [package.metadata]
