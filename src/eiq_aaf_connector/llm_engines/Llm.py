@@ -403,24 +403,36 @@ class Llm(ABC):
                     # Normal end of generation
                     break
                 except TimeoutError:
-                    # Check if cancelled during timeout
-                    if self._cancel_event.is_set():
-                        logger.info("Generation cancelled during timeout")
-                        break
+                    logger.debug("Timeout waiting for token")
                     # Timeout waiting for token, loop back to check thread status
                     continue
+        # Stop inference if client closes the connection
+        except asyncio.CancelledError:
+            logger.debug(f"Cancel inference on model {self.name}")
+            # Return from generator if the generation hasn't started.
+            self._cancel_event.set()
+            if self.model is not None and hasattr(self.model, "stop"):
+                try:
+                    logger.info("Calling model.stop() to close generation")
+                    self.model.stop()
+                except Exception as e:
+                    logger.warning(f"model.stop() raised an exception: {e}")
         except GeneratorExit:
-            # Client disconnected - this is automatic in Python
-            logger.info("Client disconnected, stopping generation")
+            # Response generator closed
+            logger.info("Response generator closed, stopping generation")
             self._cancel_event.set()
             raise
         finally:
+            logger.debug("wait 5 seconds for thread complete")
+            thread.join(timeout=5.0)
+            if thread.is_alive():
+                logger.debug("The thread is still alive.")
+
             # Cleanup: Always remove thread from tracking
             if thread in self._active_generations:
                 self._active_generations.remove(thread)
                 logger.debug(f"Active generations: {len(self._active_generations)}")
 
-            thread.join(timeout=5.0)
             # Final check for exception after thread completes
             if thread_exception is not None:
                 raise thread_exception

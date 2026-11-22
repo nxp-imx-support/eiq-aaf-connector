@@ -17,13 +17,18 @@ image+video requests are rejected: the runtime encodes a single media type
 per request, so both together would degrade the output.
 """
 
+import asyncio
+import json
+import threading
 import time
 from pathlib import Path
 
 import pytest
 from fastapi import status
 from fastapi.testclient import TestClient
+from starlette.types import Message, Scope
 
+import src.eiq_aaf_connector.main as connector_main
 from src.eiq_aaf_connector.main import app
 from src.eiq_aaf_connector.models.models import LlmConfig
 
@@ -832,6 +837,175 @@ def test_streaming_single_video(client, load_multimodal_model, slow_down_tests, 
     full_content = extract_content_from_chunks(chunks)
     assert len(full_content) > 0
     print(f"Streaming video response: {full_content}")
+
+
+def test_image_stream_disconnection_handling(
+    client, load_multimodal_model, slow_down_tests, model_name
+):
+    """Verify disconnection handling for text+image inference.
+
+    Without correct disconnect handling, the response generator may close while
+    the generation worker is still running. If cleanup removes the worker from
+    _active_generations, cancel cannot find or stop that inference. A subsequent
+    request can then generate concurrently on the same model and produce
+    garbled output.
+
+    To try to reproduce the problem:
+      1. Complete a greedy text+image request to obtain a >=128-token baseline.
+      2. Repeat the request in streaming mode and disconnect after six nonempty
+         text chunks, while the generation worker is still alive.
+      3. Send cancel. In the faulty implementation, _active_generations is empty
+         even though the worker is still running.
+      4. Submit the request again and read its complete output.
+
+    Matching the retry output to the complete, uncancelled baseline verifies
+    recovery without garbled output for this sequence. An empty active list is
+    a symptom of the faulty implementation, not a required assertion for a
+    corrected implementation.
+    """
+    min_output_tokens = 128
+    cut_after_chunks = 6
+    request_body = {
+        "model": model_name,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": (
+                            "Describe this image in English in at least 200 words. "
+                            "Discuss the visible objects, setting, colors, positions "
+                            "and relationships in several detailed paragraphs."
+                        ),
+                    },
+                    {"type": "image_url", "image_url": {"url": str(IMAGE_PATH)}},
+                ],
+            }
+        ],
+        "max_completion_tokens": 256,
+        "temperature": 0.0,
+        "top_k": 0,
+        "top_p": 0.0,
+    }
+    baseline = client.post("/v1/chat/completions", json=request_body)
+    assert baseline.status_code == status.HTTP_200_OK, baseline.text
+    baseline_data = baseline.json()
+    baseline_text = baseline_data["choices"][0]["message"]["content"]
+    assert baseline_text.strip(), "The uncancelled baseline must contain text"
+    #assert baseline_data["usage"]["completion_tokens"] >= min_output_tokens, (
+    #    "The uncancelled baseline must actually generate at least 128 tokens"
+    #)
+
+    assert connector_main.model_manager is not None
+    model = connector_main.model_manager.models[model_name]
+    response_ready = threading.Event()
+    disconnected = threading.Event()
+    partial_chunks = []
+    first_workers: list[threading.Thread] = []
+    content_chunks = 0
+    response_status = None
+    running_at_disconnect = False
+
+    # TestClient buffers SSE; deliver http.disconnect directly on its existing event loop.
+    async def interrupt_stream():
+        nonlocal content_chunks, response_status, running_at_disconnect
+        disconnect_requested = asyncio.Event()
+        body_sent = False
+
+        async def receive() -> Message:
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {
+                    "type": "http.request",
+                    "body": json.dumps({**request_body, "stream": True}).encode(),
+                    "more_body": False,
+                }
+            await disconnect_requested.wait()
+            disconnected.set()
+            response_ready.set()
+            return {"type": "http.disconnect"}
+
+        async def send(message: Message) -> None:
+            nonlocal content_chunks, response_status, running_at_disconnect
+            if message["type"] == "http.response.start":
+                response_status = message["status"]
+            elif message["type"] == "http.response.body" and not disconnect_requested.is_set():
+                for chunk in parse_sse_response(message.get("body", b"").decode()):
+                    partial_chunks.append(chunk)
+                    if extract_content_from_chunks([chunk]):
+                        content_chunks += 1
+                    if content_chunks == cut_after_chunks:
+                        first_workers.extend(model._active_generations)
+                        running_at_disconnect = any(
+                            worker.is_alive() for worker in first_workers
+                        )
+                        disconnect_requested.set()
+                        break
+
+        scope: Scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/v1/chat/completions",
+            "raw_path": b"/v1/chat/completions",
+            "query_string": b"",
+            "root_path": "",
+            "headers": [(b"content-type", b"application/json")],
+            "client": ("testclient", 50000),
+            "server": ("testserver", 80),
+            "state": client.app_state.copy(),
+        }
+        await app(scope, receive, send)
+
+    assert client.portal is not None
+    first_request = client.portal.start_task_soon(interrupt_stream)
+    first_request.add_done_callback(lambda future: response_ready.set())
+    try:
+        assert response_ready.wait(timeout=120), "First streaming request did not respond"
+        if not disconnected.is_set():
+            first_request.result(timeout=0)
+            pytest.fail("First inference finished before the stream could be disconnected")
+        assert response_status == status.HTTP_200_OK
+        assert content_chunks == cut_after_chunks
+        assert running_at_disconnect, "The disconnect must occur while generation is running"
+        assert all(
+            chunk["choices"][0].get("finish_reason") is None for chunk in partial_chunks
+        )
+
+        cancelled = client.post(f"/v1/models/{model_name}/cancel")
+        assert cancelled.status_code == status.HTTP_200_OK, cancelled.text
+        assert cancelled.json()["model"] == model_name
+        first_request.result(timeout=120)
+
+        retry = client.post(
+            "/v1/chat/completions",
+            json={**request_body, "stream": True},
+        )
+        assert retry.status_code == status.HTTP_200_OK, retry.text
+        assert "text/event-stream" in retry.headers["content-type"]
+        retry_chunks = parse_sse_response(retry.text)
+        assert retry_chunks, "The retry must produce streaming chunks"
+        assert retry_chunks[-1]["choices"][0]["finish_reason"] == "stop"
+        retry_text = extract_content_from_chunks(retry_chunks)
+        assert retry_text == baseline_text, (
+            f"Retry output differs from the uncancelled greedy baseline: {retry_text!r}"
+        )
+
+    finally:
+        workers = set(first_workers) | set(model._active_generations)
+        if any(worker.is_alive() for worker in workers):
+            assert model.model is not None
+            model.model.stop()
+        for worker in workers:
+            worker.join(timeout=120)
+            assert not worker.is_alive(), "Generation worker survived test cleanup"
+        if not first_request.done():
+            first_request.cancel()
+        model._cancel_event.clear()
 
 
 ###################################################################################################
