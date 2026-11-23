@@ -433,11 +433,21 @@ class Llm(ABC):
                 self._active_generations.remove(thread)
                 logger.debug(f"Active generations: {len(self._active_generations)}")
 
+            # Must clear the cancel event, otherwise subsequent generations may be prematurely cancelled.
+            self._cancel_event.clear()
+
             # Final check for exception after thread completes
             if thread_exception is not None:
                 raise thread_exception
 
-    async def get_full_response(self, request: ChatRequest, llm_params: LLMParams, do_benchmark: bool = False, request_id: str | None = None, received_at: float | None = None) -> ChatResponse:
+    async def get_full_response(
+        self,
+        request: ChatRequest,
+        llm_params: LLMParams,
+        do_benchmark: bool = False,
+        request_id: str | None = None,
+        received_at: float | None = None,
+    ) -> ChatResponse:
         """
         Generate a complete response for the given chat request.
 

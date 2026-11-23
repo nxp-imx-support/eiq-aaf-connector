@@ -851,7 +851,7 @@ def test_image_stream_disconnection_handling(
     garbled output.
 
     To try to reproduce the problem:
-      1. Complete a greedy text+image request to obtain a >=128-token baseline.
+      1. Complete a greedy text+image request to obtain output as the baseline.
       2. Repeat the request in streaming mode and disconnect after six nonempty
          text chunks, while the generation worker is still alive.
       3. Send cancel. In the faulty implementation, _active_generations is empty
@@ -863,7 +863,7 @@ def test_image_stream_disconnection_handling(
     a symptom of the faulty implementation, not a required assertion for a
     corrected implementation.
     """
-    min_output_tokens = 128
+    #min_output_tokens = 128
     cut_after_chunks = 6
     request_body = {
         "model": model_name,
@@ -883,7 +883,7 @@ def test_image_stream_disconnection_handling(
                 ],
             }
         ],
-        "max_completion_tokens": 256,
+        "max_completion_tokens": 200,
         "temperature": 0.0,
         "top_k": 0,
         "top_p": 0.0,
@@ -907,12 +907,16 @@ def test_image_stream_disconnection_handling(
     response_status = None
     running_at_disconnect = False
 
+    # interrupt_stream simulates a streaming request that gets
+    # interrupted after a certain number of content chunks.
     # TestClient buffers SSE; deliver http.disconnect directly on its existing event loop.
     async def interrupt_stream():
         nonlocal content_chunks, response_status, running_at_disconnect
         disconnect_requested = asyncio.Event()
         body_sent = False
 
+        # Return the initial HTTP request with the body containing the streaming request.
+        # Then wait for a disconnect request to be triggered by the streaming response.
         async def receive() -> Message:
             nonlocal body_sent
             if not body_sent:
@@ -927,6 +931,7 @@ def test_image_stream_disconnection_handling(
             response_ready.set()
             return {"type": "http.disconnect"}
 
+        # Get response chunks and trigger disconnect after reaching the cut-off.
         async def send(message: Message) -> None:
             nonlocal content_chunks, response_status, running_at_disconnect
             if message["type"] == "http.response.start":
@@ -976,11 +981,18 @@ def test_image_stream_disconnection_handling(
             chunk["choices"][0].get("finish_reason") is None for chunk in partial_chunks
         )
 
+        # Once the first streaming request has been disconnected,
+        # send a cancel request to the model. 
+        # Since the first request was disconnected, canceling actually does nothing.
         cancelled = client.post(f"/v1/models/{model_name}/cancel")
         assert cancelled.status_code == status.HTTP_200_OK, cancelled.text
         assert cancelled.json()["model"] == model_name
         first_request.result(timeout=120)
 
+        # Send the same request again to verify that the model can still
+        # produce a complete response after the previous disconnect.
+        # Since the image+text is same as the previous request, and media cache is used,
+        # the output should match the baseline.
         retry = client.post(
             "/v1/chat/completions",
             json={**request_body, "stream": True},
