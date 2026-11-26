@@ -30,6 +30,11 @@
             "description": "Qwen2.5-coder 1.5B instance with code generation support.",
             "type": "text",
             "tool_calling": "native",
+            "llm_params": {
+                "temperature": 0.7,
+                "top_k": 20,
+                "top_p": 0.8
+            },
             "enabled": false
         },
         {
